@@ -1,0 +1,16 @@
+[package]
+name = "aggbalancer-metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Prometheus metrics and the /metrics endpoint for aggbalancer"
+
+[dependencies]
+axum = "0.8"
+prometheus = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

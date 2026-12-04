@@ -1,0 +1,18 @@
+[package]
+name = "aggbalancer-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Deterministic v0 benchmarks for placement, WAL and recovery"
+
+[dependencies]
+aggbalancer-core = { path = "../core" }
+aggbalancer-objstore = { path = "../objstore" }
+aggbalancer-placement = { path = "../placement" }
+aggbalancer-plan = { path = "../plan" }
+aggbalancer-snapshot = { path = "../snapshot" }
+aggbalancer-wal = { path = "../wal" }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
