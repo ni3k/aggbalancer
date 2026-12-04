@@ -17,6 +17,31 @@
 use std::sync::Arc;
 
 use aggbalancer_objstore::{S3Config, S3Store, conformance};
+use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+
+async fn ensure_bucket(endpoint: &str, region: &str, access: &str, secret: &str, bucket: &str) {
+    let config = aws_sdk_s3::Config::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(Region::new(region.to_owned()))
+        .endpoint_url(endpoint)
+        .credentials_provider(Credentials::new(
+            access,
+            secret,
+            None,
+            None,
+            "aggbalancer-test",
+        ))
+        .force_path_style(true)
+        .build();
+    let client = aws_sdk_s3::Client::from_conf(config);
+    if let Err(error) = client.create_bucket().bucket(bucket).send().await {
+        let text = format!("{error:?}");
+        let already_exists = text.contains("BucketAlreadyOwnedByYou")
+            || text.contains("BucketAlreadyExists")
+            || text.contains("BucketAlreadyExistsException");
+        assert!(already_exists, "create bucket {bucket}: {error}");
+    }
+}
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -36,10 +61,11 @@ async fn s3_passes_shared_conformance_when_configured() {
     let region =
         std::env::var("AGGBALANCER_S3_TEST_REGION").unwrap_or_else(|_| "us-east-1".to_owned());
 
-    let config = S3Config::new(bucket, region)
-        .with_endpoint(endpoint)
-        .with_credentials(access_key, secret_key)
+    let config = S3Config::new(bucket.clone(), region.clone())
+        .with_endpoint(endpoint.clone())
+        .with_credentials(access_key.clone(), secret_key.clone())
         .with_force_path_style(true);
+    ensure_bucket(&endpoint, &region, &access_key, &secret_key, &bucket).await;
     let store = Arc::new(
         S3Store::connect(config)
             .await
