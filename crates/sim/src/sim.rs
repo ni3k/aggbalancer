@@ -23,9 +23,11 @@ use crate::invariant::{
     InvariantChecker, InvariantReport, ReplayBudget, StreamingInvariantChecker,
 };
 use crate::model::{
-    ClusterModel, DeadOutcome, ModelCluster, ModelConfig, OwnerInfo, ShardMove, WakeKind,
+    ClusterModel, DeadOutcome, ModelCluster, ModelConfig, ModelCounters, OwnerInfo, ShardMove,
+    WakeKind,
 };
 use crate::node::Node;
+use crate::runtime::RuntimeCluster;
 use crate::trace::{TraceEntry, TraceKind, hash_trace};
 
 /// Simulator configuration.
@@ -121,6 +123,14 @@ pub struct SimReport {
     pub store_failures: u64,
     pub lost_responses: u64,
     pub fenced_writes: u64,
+    /// Shards that completed a real snapshot-plus-WAL recovery.
+    pub shards_recovered: u64,
+    /// Shards whose owner changed (planned handovers and takeovers).
+    pub handovers: u64,
+    /// Appends rejected by a manifest fence, including zombie writes.
+    pub fenced_appends: u64,
+    /// WAL records replayed by all real recoveries.
+    pub replay_records: u64,
     pub invariant_report: InvariantReport,
     pub trace_hash: u64,
 }
@@ -195,11 +205,28 @@ impl Sim<ModelCluster> {
     }
 }
 
+impl Sim<RuntimeCluster> {
+    /// Creates a four-node simulator backed by real shard managers.
+    pub async fn runtime(seed: u64) -> Result<Self> {
+        Self::runtime_with_config(seed, SimConfig::default()).await
+    }
+
+    /// Creates a real-runtime simulator with explicit configuration.
+    pub async fn runtime_with_config(seed: u64, config: SimConfig) -> Result<Self> {
+        let model = RuntimeCluster::from_sim_config(&config).await?;
+        Self::with_model(seed, config, model).await
+    }
+}
+
 impl<M: ClusterModel> Sim<M> {
     /// Creates a simulator around an arbitrary [`ClusterModel`]. This is the
-    /// extension point for issue #16's real shard lifecycle.
+    /// extension point used by [`RuntimeCluster`] and by model implementations.
     pub async fn with_model(seed: u64, config: SimConfig, model: M) -> Result<Self> {
-        let clock = FakeClock::new(config.base_wall_ms);
+        // The real runtime owns the clock its shard managers were built with;
+        // the model-level cluster lets the simulator create one.
+        let clock = model
+            .model_clock()
+            .unwrap_or_else(|| FakeClock::new(config.base_wall_ms));
         let checker = InvariantChecker::new(config.replay_budget);
         let streaming_checker = StreamingInvariantChecker::new(config.replay_budget);
         let mut sim = Self {
@@ -420,6 +447,9 @@ impl<M: ClusterModel> Sim<M> {
             format!("{label} seq={}", scheduled.seq),
         );
         self.handle_event(scheduled.event).await?;
+        // Drive per-node uploads, snapshots and fence checks from the event
+        // loop. The model-level cluster implements this as a no-op.
+        self.model.tick(self.now_ms()).await?;
         self.steps = self.steps.saturating_add(1);
 
         let report = self.streaming_checker.check(&self.model);
@@ -492,6 +522,12 @@ impl<M: ClusterModel> Sim<M> {
             steps = steps.saturating_add(1);
         }
         let exhausted = steps >= max_steps && !self.queue.is_empty();
+        if !exhausted {
+            // Final upload/fence pass so fsync-acknowledged records reach the
+            // object store even when the last workload event was the last tick.
+            self.model.finish(self.now_ms()).await?;
+            self.last_report = self.streaming_checker.check(&self.model);
+        }
         Ok(RunSummary {
             steps,
             sim_time_ms: self.now_ms(),
@@ -503,6 +539,7 @@ impl<M: ClusterModel> Sim<M> {
 
     /// The final report for a scenario.
     pub fn report(&self) -> SimReport {
+        let counters: ModelCounters = self.model.model_counters();
         SimReport {
             seed: self.seed,
             steps: self.steps,
@@ -514,9 +551,13 @@ impl<M: ClusterModel> Sim<M> {
             ack_failures: self.ack_failures,
             late_dropped: self.model.total_late_dropped(),
             faults_applied: self.fault_log.len() as u64,
-            store_failures: self.store_failures,
-            lost_responses: self.lost_responses,
+            store_failures: self.store_failures.saturating_add(counters.store_failures),
+            lost_responses: self.lost_responses.saturating_add(counters.lost_responses),
             fenced_writes: self.fenced_writes,
+            shards_recovered: counters.shards_recovered,
+            handovers: counters.handovers,
+            fenced_appends: counters.fenced_appends,
+            replay_records: counters.replay_records,
             invariant_report: self.checker.check(&self.model),
             trace_hash: self.trace_hash(),
         }
@@ -573,6 +614,7 @@ impl<M: ClusterModel> Sim<M> {
             }
             SimEvent::StoreOutageEnd => {
                 self.outage = false;
+                self.model.set_store_outage(false);
                 self.record_trace(TraceKind::StoreFault, "store outage ended");
                 Ok(())
             }
@@ -598,21 +640,28 @@ impl<M: ClusterModel> Sim<M> {
             return Ok(());
         };
 
-        let key = format!(
-            "wal/{}/{}/{}",
-            owner.node, owner.incarnation.0, self.wal_seq
-        );
-        self.wal_seq = self.wal_seq.saturating_add(1);
-        let payload = encode_batch(&batch);
-        let store_ok = self.store_put(&key, payload).await.is_ok();
-
-        let acked = match batch.ack_mode {
-            AckMode::Fsync => true,
-            AckMode::Upload => store_ok,
+        // The model-level cluster relies on the simulator's WAL-shaped store
+        // write to decide whether an upload-acknowledged batch may be acked.
+        // The real runtime writes through `ShardManager::append` itself.
+        let acked = if self.model.handles_durability() {
+            true
+        } else {
+            let key = format!(
+                "wal/{}/{}/{}",
+                owner.node, owner.incarnation.0, self.wal_seq
+            );
+            self.wal_seq = self.wal_seq.saturating_add(1);
+            let payload = encode_batch(&batch);
+            let store_ok = self.store_put(&key, payload).await.is_ok();
+            match batch.ack_mode {
+                AckMode::Fsync => true,
+                AckMode::Upload => store_ok,
+            }
         };
         let outcome = self
             .model
-            .record_batch(&batch, owner, acked, self.now_ms())?;
+            .record_batch(&batch, owner, acked, self.now_ms())
+            .await?;
 
         if outcome.rejected {
             self.dropped_events = self
@@ -779,7 +828,6 @@ impl<M: ClusterModel> Sim<M> {
         let previous = self
             .model
             .node(&node)
-            .cloned()
             .ok_or_else(|| SimError::Model(format!("unknown node {node}")))?;
         let quarantine = self.quarantined.remove(&node);
         let old_incarnation = quarantine
@@ -792,7 +840,7 @@ impl<M: ClusterModel> Sim<M> {
             .as_ref()
             .map(|entry| entry.shards.clone())
             .unwrap_or_else(|| previous.owned_shards.clone());
-        let outcome = self.model.wake_node(&node, now)?;
+        let outcome = self.model.wake_node(&node, now).await?;
         self.fault_log.push(FaultRecord {
             at_ms: now,
             kind: FaultKind::ZombieNode {
@@ -841,7 +889,7 @@ impl<M: ClusterModel> Sim<M> {
             return Ok(());
         }
         self.remember_quarantine(&node);
-        let outcome: DeadOutcome = self.model.declare_dead(&node, self.now_ms())?;
+        let outcome: DeadOutcome = self.model.declare_dead(&node, self.now_ms()).await?;
         if !outcome.declared {
             return Ok(());
         }
@@ -866,10 +914,10 @@ impl<M: ClusterModel> Sim<M> {
         let now = self.now_ms();
         let previous = self.model.take_controller();
         if let Some(previous) = previous {
-            // The controller lease holder is a node; crash it as well so the
-            // election actually moves to another node. Its shards are recovered
-            // once the new controller declares it dead.
-            let crashed = self.model.crash_node(&previous, now);
+            // Controller liveness is deliberately model-level: crashing the
+            // controller stops the control plane but does not change the ring
+            // or node membership. Another live node acquires the lease after
+            // the takeover delay; shard ownership is unchanged.
             self.fault_log.push(FaultRecord {
                 at_ms: now,
                 kind: FaultKind::ControllerCrash { takeover_after_ms },
@@ -880,12 +928,6 @@ impl<M: ClusterModel> Sim<M> {
                 format!("controller {previous} crashed"),
             );
             self.schedule_in(takeover_after_ms, SimEvent::ControllerTakeover);
-            if crashed {
-                self.schedule_in(
-                    takeover_after_ms.max(1),
-                    SimEvent::DeclareDead { node: previous },
-                );
-            }
         } else {
             self.record_trace(TraceKind::Controller, "controller crash with no holder");
         }
@@ -910,6 +952,7 @@ impl<M: ClusterModel> Sim<M> {
 
     fn handle_store_outage_begin(&mut self, duration_ms: u64) {
         self.outage = true;
+        self.model.set_store_outage(true);
         self.fault_log.push(FaultRecord {
             at_ms: self.now_ms(),
             kind: FaultKind::StoreOutage { duration_ms },
@@ -925,6 +968,7 @@ impl<M: ClusterModel> Sim<M> {
     fn handle_lost_response_arm(&mut self, operation: Operation, count: u64) {
         let entry = self.lost.entry(operation).or_insert(0);
         *entry = entry.saturating_add(count);
+        self.model.arm_lost_response(operation, count);
         self.fault_log.push(FaultRecord {
             at_ms: self.now_ms(),
             kind: FaultKind::LostResponse { operation, count },
@@ -939,7 +983,8 @@ impl<M: ClusterModel> Sim<M> {
     async fn handle_stale_write(&mut self, batch: ClientBatch, owner: OwnerInfo) -> Result<()> {
         let outcome = self
             .model
-            .record_batch(&batch, owner.clone(), false, self.now_ms())?;
+            .record_batch(&batch, owner.clone(), false, self.now_ms())
+            .await?;
         if outcome.rejected {
             self.fenced_writes = self.fenced_writes.saturating_add(1);
             self.record_trace(
@@ -954,7 +999,7 @@ impl<M: ClusterModel> Sim<M> {
     }
 
     async fn handle_heartbeat(&mut self, node: NodeId) -> Result<()> {
-        let Some(view) = self.model.node(&node).cloned() else {
+        let Some(view) = self.model.node(&node) else {
             return Ok(());
         };
         if view.state.accepts_writes() {

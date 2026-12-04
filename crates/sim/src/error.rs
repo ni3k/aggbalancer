@@ -9,6 +9,12 @@ pub enum SimError {
     #[error("plan: {0}")]
     Plan(#[from] aggbalancer_plan::PlanError),
 
+    #[error("shard runtime: {0}")]
+    Shard(#[from] aggbalancer_shard::ShardError),
+
+    #[error("ingest: {0}")]
+    Ingest(#[from] aggbalancer_ingest::IngestError),
+
     #[error("model: {0}")]
     Model(String),
 

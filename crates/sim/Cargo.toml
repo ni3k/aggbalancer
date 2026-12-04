@@ -7,12 +7,18 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+aggbalancer-ingest = { path = "../ingest" }
 aggbalancer-objstore = { path = "../objstore" }
 aggbalancer-placement = { path = "../placement" }
 aggbalancer-plan = { path = "../plan" }
+aggbalancer-shard = { path = "../shard" }
+aggbalancer-wal = { path = "../wal" }
+async-trait = "0.1"
 rand = "0.9"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
+serde_json = "1"
+tempfile = "3"
 thiserror = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["full"] }

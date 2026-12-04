@@ -6,14 +6,15 @@
 //!   `(due_ms, seq)` discrete-event queue, a seeded [`rand::rngs::StdRng`] and a
 //!   [`MemoryStore`] wrapped in [`FaultyStore`].
 //! * [`ClusterModel`] — the abstraction the simulator drives. The model-level
-//!   implementation is [`ModelCluster`]; issue #16 can plug in the real shard
-//!   lifecycle by implementing the same trait.
+//!   implementation is [`ModelCluster`]; [`RuntimeCluster`] drives real
+//!   `ShardManager` instances over the shared store and fake clock.
 //! * [`FaultKind`] / [`ScheduledFault`] — crash, zombie, controller crash,
 //!   store outage, lost response and duplicate-retry faults. Every fault is a
 //!   scheduled event, never an inline sleep.
 //! * [`InvariantChecker`] — the four architecture invariants, checked after
 //!   every step.
-//! * [`Scenario`] — workload + faults + run + [`SimReport`].
+//! * [`Scenario`] — workload + faults + run + [`SimReport`]. Use
+//!   [`Scenario::runtime`] to run the same scenario against real shards.
 //!
 //! # Determinism
 //!
@@ -22,22 +23,24 @@
 //! randomness. The same seed produces the same workload, the same fault times,
 //! the same decisions and therefore the same [`Sim::trace_hash`].
 //!
-//! # Invariants before and after #16
+//! # Invariants
 //!
-//! Until the real shard lifecycle lands, all four invariants are evaluated on
-//! the model:
+//! Both implementations expose the same [`InvariantModel`] surface:
 //!
-//! * #1 acknowledged events are present in the model event ledger;
-//! * #2 writer accepts are grouped by `(shard, ring epoch)` so a hand-over is
-//!   fine but two concurrent writers in one epoch are not;
-//! * #3 the model rebuilds shard state from snapshot + WAL tail and compares it
-//!   with a from-scratch replay using the real `aggbalancer-plan` engine;
-//! * #4 every takeover's replay event/byte counts are compared with the
+//! * #1 acknowledged events are present in shard state. The model checks its
+//!   event ledger; [`RuntimeCluster`] compares the real owner's
+//!   `engine_snapshot_state()` with a clean replay of every event the runtime
+//!   accepted.
+//! * #2 writer accepts are grouped by `(shard, manifest epoch)`. The model uses
+//!   its ring epoch; the runtime records the epoch returned by the manifest
+//!   after each successful append and treats fenced errors as rejections.
+//! * #3 recovered state equals a clean replay. The runtime records the real
+//!   `recovery_report` and the recovered engine bytes and compares them with a
+//!   clean `aggbalancer-plan` replay.
+//! * #4 every recovery's replay event/byte counts are compared with the
 //!   configured [`ReplayBudget`].
 //!
-//! In #16 the same [`InvariantModel`] trait binds these checks to real shard
-//! state, manifest epochs and the real recovery path. The checker API and the
-//! accounting rules do not change.
+//! The checker API and the accounting rules do not change between the two.
 
 pub mod error;
 pub mod event;
@@ -45,6 +48,7 @@ pub mod fault;
 pub mod invariant;
 pub mod model;
 pub mod node;
+pub mod runtime;
 pub mod scenario;
 pub mod sim;
 pub mod trace;
@@ -59,10 +63,11 @@ pub use invariant::{
     RecoveryCheck, ReplayBudget, ReplayRecord, StreamingInvariantChecker, WriterAccept, WriterId,
 };
 pub use model::{
-    BatchOutcome, ClusterModel, DeadOutcome, ModelCluster, ModelConfig, OwnerInfo, ShardMove,
-    WakeKind, WakeOutcome,
+    BatchOutcome, ClusterModel, DeadOutcome, ModelCluster, ModelConfig, ModelCounters, OwnerInfo,
+    ShardMove, WakeKind, WakeOutcome,
 };
 pub use node::{Node, NodeState};
+pub use runtime::{RuntimeCluster, RuntimeConfig, SimStore};
 pub use scenario::{Scenario, ScenarioConfig, ScenarioFault};
 pub use sim::{
     RunSummary, Sim, SimBatchId, SimConfig, SimReport, StepReport, StoreFailure, StoreFailureKind,

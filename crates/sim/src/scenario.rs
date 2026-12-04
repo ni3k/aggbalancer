@@ -9,7 +9,8 @@ use rand::Rng;
 use crate::error::{Result, SimError};
 use crate::fault::{FaultKind, ScheduledFault};
 use crate::invariant::ReplayBudget;
-use crate::model::ModelConfig;
+use crate::model::{ClusterModel, ModelConfig};
+use crate::runtime::RuntimeCluster;
 use crate::sim::{Sim, SimConfig, SimReport, WorkloadConfig};
 
 /// A fault to apply, optionally pinned to a simulated millisecond.
@@ -46,6 +47,8 @@ pub struct ScenarioConfig {
     pub model: ModelConfig,
     pub replay_budget: ReplayBudget,
     pub store_seed: u64,
+    /// Drive real `ShardManager` instances instead of the model-level cluster.
+    pub runtime: bool,
 }
 
 impl ScenarioConfig {
@@ -61,6 +64,7 @@ impl ScenarioConfig {
             model: ModelConfig::default(),
             replay_budget: ReplayBudget::default(),
             store_seed: seed,
+            runtime: false,
         }
     }
 }
@@ -82,6 +86,20 @@ impl Scenario {
         Self {
             config: ScenarioConfig::new(seed),
         }
+    }
+
+    /// A scenario that drives four real `ShardManager` instances over a shared
+    /// fault-injected `MemoryStore` and a fake clock.
+    pub fn runtime(seed: u64) -> Self {
+        let mut scenario = Self::new(seed);
+        scenario.config.runtime = true;
+        scenario
+    }
+
+    /// Switch an existing scenario to the real shard runtime.
+    pub fn with_runtime(mut self) -> Self {
+        self.config.runtime = true;
+        self
     }
 
     pub fn with_events(mut self, events: u64) -> Self {
@@ -159,34 +177,44 @@ impl Scenario {
             model: config.model.clone(),
             ..SimConfig::default()
         };
-        let mut sim = Sim::with_config(config.seed, sim_config).await?;
-        sim.schedule_workload(&config.workload);
-
-        for fault in config.faults {
-            let at_ms = match fault.at_ms {
-                Some(at_ms) => at_ms,
-                None => {
-                    let window = config.fault_window_ms;
-                    let start = config.workload.start_ms;
-                    if window == 0 {
-                        start
-                    } else {
-                        let rng = sim.rng_mut();
-                        start.saturating_add(rng.random_range(0..=window))
-                    }
-                }
-            };
-            sim.schedule_fault(ScheduledFault::new(at_ms, fault.kind));
+        if config.runtime {
+            let model = RuntimeCluster::from_sim_config(&sim_config).await?;
+            let sim = Sim::with_model(config.seed, sim_config, model).await?;
+            drive(sim, config).await
+        } else {
+            let sim = Sim::with_config(config.seed, sim_config).await?;
+            drive(sim, config).await
         }
-
-        let summary = sim.run_until_idle(config.max_steps).await?;
-        if summary.hit_step_limit {
-            return Err(SimError::Scenario(format!(
-                "scenario exceeded {} steps with {} events still queued",
-                config.max_steps,
-                sim.queue_len()
-            )));
-        }
-        Ok(sim.report())
     }
+}
+
+async fn drive<M: ClusterModel>(mut sim: Sim<M>, config: ScenarioConfig) -> Result<SimReport> {
+    sim.schedule_workload(&config.workload);
+
+    for fault in config.faults {
+        let at_ms = match fault.at_ms {
+            Some(at_ms) => at_ms,
+            None => {
+                let window = config.fault_window_ms;
+                let start = config.workload.start_ms;
+                if window == 0 {
+                    start
+                } else {
+                    let rng = sim.rng_mut();
+                    start.saturating_add(rng.random_range(0..=window))
+                }
+            }
+        };
+        sim.schedule_fault(ScheduledFault::new(at_ms, fault.kind));
+    }
+
+    let summary = sim.run_until_idle(config.max_steps).await?;
+    if summary.hit_step_limit {
+        return Err(SimError::Scenario(format!(
+            "scenario exceeded {} steps with {} events still queued",
+            config.max_steps,
+            sim.queue_len()
+        )));
+    }
+    Ok(sim.report())
 }

@@ -277,8 +277,8 @@ fn checker_catches_missing_acknowledged_event_and_double_writer() {
     );
 }
 
-#[test]
-fn replay_budget_checker_reports_a_small_constructed_violation() {
+#[tokio::test]
+async fn replay_budget_checker_reports_a_small_constructed_violation() {
     let model_config = ModelConfig {
         snapshot_every: 0,
         snapshot_interval_ms: 0,
@@ -296,11 +296,15 @@ fn replay_budget_checker_reports_a_small_constructed_violation() {
     let batch = ClientBatch::new(1, 1, tenant, stream, events, AckMode::Upload);
     let outcome = model
         .record_batch(&batch, owner.clone(), true, 0)
+        .await
         .expect("batch accepted");
     assert_eq!(outcome.unique_events, 5);
 
     assert!(model.crash_node(&owner.node, 10));
-    let dead = model.declare_dead(&owner.node, 20).expect("death handled");
+    let dead = model
+        .declare_dead(&owner.node, 20)
+        .await
+        .expect("death handled");
     assert!(dead.declared);
     assert!(!dead.moves.is_empty(), "shards must move to a new owner");
 

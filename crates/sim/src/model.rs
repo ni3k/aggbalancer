@@ -2,14 +2,16 @@
 //!
 //! This is deliberately behind [`ClusterModel`]. The simulator only knows how
 //! to schedule events, drive the object store and ask the model to apply a
-//! batch. Issue #16 can implement the same trait with real shard acquire,
-//! recover, serve and hand-over operations.
+//! batch. [`crate::runtime::RuntimeCluster`] implements the same trait with
+//! real shard acquire, recover, serve and hand-over operations.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use aggbalancer_core::{
-    Epoch, Incarnation, Member, MemberState, NodeId, RingDocument, ShardId, StreamName, TenantId,
+    Epoch, FakeClock, Incarnation, Member, MemberState, NodeId, RingDocument, ShardId, StreamName,
+    TenantId,
 };
+use aggbalancer_objstore::Operation;
 use aggbalancer_placement::RendezvousPlacement;
 use aggbalancer_plan::{AggregateSpec, CompiledPlan, Engine, Event, Expr, GroupKey, Plan, Value};
 use xxhash_rust::xxh3::xxh3_64;
@@ -107,15 +109,37 @@ pub struct WakeOutcome {
     pub moves: Vec<ShardMove>,
 }
 
+/// Extra counters reported by a cluster implementation.
+///
+/// The model-level cluster has no real recovery or store, so all of these are
+/// zero. The real [`crate::runtime::RuntimeCluster`] fills them from the shard
+/// runtime and the fault-injected store.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelCounters {
+    /// Shards that completed a recovery (snapshot plus WAL tail).
+    pub shards_recovered: u64,
+    /// Shards whose owner changed.
+    pub handovers: u64,
+    /// Append attempts rejected by a manifest check (including zombie writes).
+    pub fenced_appends: u64,
+    /// WAL records replayed by all recoveries.
+    pub replay_records: u64,
+    /// Object-store operations that failed.
+    pub store_failures: u64,
+    /// Writes that committed but whose response was lost.
+    pub lost_responses: u64,
+}
+
 /// The interface the simulator uses to drive a cluster.
 ///
 /// The methods are intentionally coarse: the simulator decides *when* a fault
 /// happens; the model decides what that means for shards, writers and recovery.
+#[allow(async_fn_in_trait)]
 pub trait ClusterModel: InvariantModel {
-    fn nodes(&self) -> &[Node];
+    fn nodes(&self) -> Vec<Node>;
 
-    fn node(&self, id: &NodeId) -> Option<&Node> {
-        self.nodes().iter().find(|node| &node.id == id)
+    fn node(&self, id: &NodeId) -> Option<Node> {
+        self.nodes().into_iter().find(|node| &node.id == id)
     }
 
     fn ring(&self) -> &RingDocument;
@@ -132,9 +156,9 @@ pub trait ClusterModel: InvariantModel {
 
     fn owner_info(&self, shard: ShardId) -> Option<OwnerInfo>;
 
-    fn rebalance(&mut self, now_ms: u64) -> Result<Vec<ShardMove>>;
+    async fn rebalance(&mut self, now_ms: u64) -> Result<Vec<ShardMove>>;
 
-    fn record_batch(
+    async fn record_batch(
         &mut self,
         batch: &ClientBatch,
         owner: OwnerInfo,
@@ -146,9 +170,9 @@ pub trait ClusterModel: InvariantModel {
 
     fn slow_node(&mut self, node: &NodeId, now_ms: u64) -> bool;
 
-    fn declare_dead(&mut self, node: &NodeId, now_ms: u64) -> Result<DeadOutcome>;
+    async fn declare_dead(&mut self, node: &NodeId, now_ms: u64) -> Result<DeadOutcome>;
 
-    fn wake_node(&mut self, node: &NodeId, now_ms: u64) -> Result<WakeOutcome>;
+    async fn wake_node(&mut self, node: &NodeId, now_ms: u64) -> Result<WakeOutcome>;
 
     fn duplicate_events(&self) -> u64;
 
@@ -157,6 +181,44 @@ pub trait ClusterModel: InvariantModel {
     fn total_late_dropped(&self) -> u64;
 
     fn state_event_count(&self) -> u64;
+
+    /// Clock shared with the simulator when the model owns a runtime clock.
+    ///
+    /// The model-level cluster returns `None`; the simulator then creates its
+    /// own [`FakeClock`]. The real shard runtime returns the clock its managers
+    /// were built with so simulated time and lease staleness agree.
+    fn model_clock(&self) -> Option<FakeClock> {
+        None
+    }
+
+    /// True when the model implements its own durable write path.
+    ///
+    /// The simulator normally performs a WAL-shaped object-store write before
+    /// calling [`ClusterModel::record_batch`]. The real runtime writes through
+    /// `ShardManager::append`, so the simulator must not duplicate that write.
+    fn handles_durability(&self) -> bool {
+        false
+    }
+
+    /// Toggle the object-store write outage seen by the model.
+    fn set_store_outage(&mut self, _outage: bool) {}
+
+    /// Arm a lost-response fault for the model's store.
+    fn arm_lost_response(&mut self, _operation: Operation, _count: u64) {}
+
+    /// Called once after each event is delivered, before invariants are checked.
+    async fn tick(&mut self, _now_ms: u64) -> Result<()> {
+        Ok(())
+    }
+
+    /// Called when the event queue is exhausted (flush uploads, final fences).
+    async fn finish(&mut self, now_ms: u64) -> Result<()> {
+        self.tick(now_ms).await
+    }
+
+    fn model_counters(&self) -> ModelCounters {
+        ModelCounters::default()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -229,7 +291,7 @@ fn record_size(tenant: &TenantId, stream: &StreamName) -> u64 {
 }
 
 /// Builds a deterministic aggregation plan for every shard.
-fn build_plan(config: &ModelConfig) -> Result<CompiledPlan> {
+pub(crate) fn build_plan(config: &ModelConfig) -> Result<CompiledPlan> {
     let plan = Plan::builder("events")
         .tumbling(config.window_ms)
         .aggregate(
@@ -428,8 +490,8 @@ impl InvariantModel for ModelCluster {
 }
 
 impl ClusterModel for ModelCluster {
-    fn nodes(&self) -> &[Node] {
-        &self.nodes
+    fn nodes(&self) -> Vec<Node> {
+        self.nodes.clone()
     }
 
     fn ring(&self) -> &RingDocument {
@@ -478,7 +540,7 @@ impl ClusterModel for ModelCluster {
         })
     }
 
-    fn rebalance(&mut self, now_ms: u64) -> Result<Vec<ShardMove>> {
+    async fn rebalance(&mut self, now_ms: u64) -> Result<Vec<ShardMove>> {
         let previous = self.assignment.clone();
         let next = self.placement.assign(&self.ring)?;
         if previous == next {
@@ -513,7 +575,7 @@ impl ClusterModel for ModelCluster {
         Ok(moves)
     }
 
-    fn record_batch(
+    async fn record_batch(
         &mut self,
         batch: &ClientBatch,
         owner: OwnerInfo,
@@ -652,7 +714,7 @@ impl ClusterModel for ModelCluster {
         true
     }
 
-    fn declare_dead(&mut self, node: &NodeId, now_ms: u64) -> Result<DeadOutcome> {
+    async fn declare_dead(&mut self, node: &NodeId, now_ms: u64) -> Result<DeadOutcome> {
         let Some(target) = self
             .nodes
             .iter_mut()
@@ -681,7 +743,7 @@ impl ClusterModel for ModelCluster {
         if was_controller {
             self.controller = None;
         }
-        let moves = self.rebalance(now_ms)?;
+        let moves = self.rebalance(now_ms).await?;
         Ok(DeadOutcome {
             declared: true,
             was_controller,
@@ -689,7 +751,7 @@ impl ClusterModel for ModelCluster {
         })
     }
 
-    fn wake_node(&mut self, node: &NodeId, now_ms: u64) -> Result<WakeOutcome> {
+    async fn wake_node(&mut self, node: &NodeId, now_ms: u64) -> Result<WakeOutcome> {
         let Some(target) = self
             .nodes
             .iter_mut()
@@ -723,7 +785,7 @@ impl ClusterModel for ModelCluster {
                     member.state = MemberState::Active;
                     member.incarnation = incarnation;
                 }
-                let moves = self.rebalance(now_ms)?;
+                let moves = self.rebalance(now_ms).await?;
                 Ok(WakeOutcome {
                     kind: WakeKind::Restarted,
                     moves,

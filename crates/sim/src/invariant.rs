@@ -1,24 +1,23 @@
 //! Invariant records and checkers.
 //!
 //! The four architecture invariants are checked after every simulation step.
-//! Until issue #16 lands the model is the source of truth for all four:
+//! The model-level cluster is one source of truth; the real shard runtime is
+//! the other, exposed through the same [`InvariantModel`] surface:
 //!
-//! 1. **Acknowledged events are present** — enforced against the model's event
-//!    ledger and acknowledgement log.
+//! 1. **Acknowledged events are present** — enforced against the event ledger
+//!    and acknowledgement log. [`crate::runtime::RuntimeCluster`] additionally
+//!    proves presence by comparing the owner's real
+//!    `engine_snapshot_state()` with a clean replay.
 //! 2. **No double writer** — enforced from the writer-acceptance ledger. Two
 //!    different writer incarnations may not have accepted writes for the same
-//!    shard in the same ring epoch.
-//! 3. **Recovered state equals a clean replay** — the model records the hash of
-//!    the state rebuilt from the last snapshot plus the WAL tail and the hash of
-//!    a from-scratch replay of the whole shard log. These are compared here.
+//!    shard in the same epoch. The model uses the ring epoch; the runtime uses
+//!    the real manifest epoch and fenced append errors.
+//! 3. **Recovered state equals a clean replay** — the recovered state hash and
+//!    the from-scratch replay hash are compared here. The runtime fills them
+//!    from `engine_snapshot_state()` and a clean `aggbalancer-plan` engine.
 //! 4. **Replay stays within budget** — every takeover records the number of
 //!    events and bytes replayed, and this checker compares them with the
-//!    configured budget.
-//!
-//! For #16, the same [`InvariantModel`] surface can be implemented by the real
-//! shard manager: `contains_event` becomes a real shard lookup, writer accepts
-//! come from manifest epochs, and recovery records come from the real
-//! snapshot/replay path. The checker itself does not need to change.
+//!    configured budget. The runtime uses the real `RecoveryReport`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
