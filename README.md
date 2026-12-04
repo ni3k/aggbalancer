@@ -30,7 +30,7 @@ is the dependency order from the architecture doc.
 | 14 | Results sink and query API | ✅ done | [#14](https://github.com/ni3k/aggbalancer/issues/14) |
 | 15 | HTTP ingest and forwarding | ✅ done | [#15](https://github.com/ni3k/aggbalancer/issues/15) |
 | 16 | Shard lifecycle | ✅ done | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
-| 17 | Load reports and balancer | 🚧 in progress | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
+| 17 | Load reports and balancer | ✅ done | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
 | 18 | CLI | ✅ done | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
 | 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | ✅ done | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
