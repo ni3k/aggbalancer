@@ -32,7 +32,7 @@ is the dependency order from the architecture doc.
 | 16 | Shard lifecycle | ✅ done | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
 | 17 | Load reports and balancer | ✅ done | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
 | 18 | CLI | ✅ done | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
-| 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
+| 19 | Simulation harness | ✅ done | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | ✅ done | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
 | 21 | Node daemon wiring | ✅ done | [#21](https://github.com/ni3k/aggbalancer/issues/21) |
 | 22 | Wire balancer into the daemon | 🚧 in progress | [#22](https://github.com/ni3k/aggbalancer/issues/22) |
