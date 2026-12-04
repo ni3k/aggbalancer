@@ -1,8 +1,8 @@
 //! Controller lease primitives at `cluster/controller`.
 //!
-//! Only the lease is implemented here. Controller *policy* — removing dead nodes
-//! from the ring and running the balancer — is issue #6 and deliberately lives
-//! elsewhere; this module exposes enough for that policy to be built on top.
+//! This module implements the lease itself. Controller *policy* — removing dead
+//! nodes from the ring and running the balancer — lives in [`crate::policy`] and
+//! is built on these primitives.
 //!
 //! The lease has the same body shape as a node lease. Acquisition writes with
 //! `put_if_absent`; an incumbent renews with `put_if_match` only while its own
@@ -269,3 +269,10 @@ impl fmt::Debug for ControllerLease {
             .finish_non_exhaustive()
     }
 }
+
+// Controller policy lives in [`crate::policy`]; re-export it here so callers
+// that only think about `controller` still find `Controller`.
+pub use crate::policy::{
+    BalancerChange, BalancerContext, BalancerHook, Controller, ControllerConfig, ControllerLoop,
+    ControllerStatus, DEFAULT_DEAD_GRACE_MS, DEFAULT_RECONCILE_INTERVAL_MS, NoopBalancer,
+};
