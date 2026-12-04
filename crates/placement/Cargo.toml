@@ -7,3 +7,4 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+aggbalancer-rules = { path = "../rules" }
