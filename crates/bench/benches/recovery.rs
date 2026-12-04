@@ -132,7 +132,7 @@ fn prepare(runtime: &Runtime, replay_records: usize) -> Fixture {
     let manifests = ManifestStore::new(store.clone());
     let snapshots = SnapshotStore::new(store.clone());
 
-    let fixture = runtime.block_on(async {
+    runtime.block_on(async {
         let claimed = manifests
             .claim(SHARD, NODE, INCARNATION)
             .await
@@ -224,9 +224,7 @@ fn prepare(runtime: &Runtime, replay_records: usize) -> Fixture {
             tail_count: report.records_replayed,
             log_bytes,
         }
-    });
-
-    fixture
+    })
 }
 
 fn bench_case(

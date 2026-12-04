@@ -134,7 +134,7 @@ fn make_event(index: u64, time_ms: i64) -> IngestEvent {
     let user_id = (mix(index) % USERS) as i64;
     let post_id = (mix(index.wrapping_add(1)) % 10_000) as i64;
     // Roughly one in nine events is an unlike.
-    let delta = if mix(index.wrapping_add(2)) % 9 == 0 {
+    let delta = if mix(index.wrapping_add(2)).is_multiple_of(9) {
         -1
     } else {
         1
