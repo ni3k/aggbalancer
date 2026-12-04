@@ -281,6 +281,23 @@ impl Engine {
         self.state.len()
     }
 
+    /// Materializes the currently open windows without closing or mutating them.
+    ///
+    /// Rows are returned in `(window_start, group key)` order, matching the
+    /// closed-window output order. Pass-through plans have no window state, so
+    /// this returns an empty vector for them.
+    pub fn open_rows(&self) -> Result<Vec<OutputRow>> {
+        let (Some(window), Some(_)) = (self.plan.window(), self.plan.aggregate()) else {
+            return Ok(Vec::new());
+        };
+        let size = window.size_ms();
+        let mut rows = Vec::with_capacity(self.state.len());
+        for (key, state) in &self.state {
+            rows.push(self.materialize(key.clone(), state.clone(), size)?);
+        }
+        Ok(rows)
+    }
+
     /// Serialize open state deterministically.
     ///
     /// The bytes include the maximum event time and the late-drop count, so a
