@@ -38,6 +38,7 @@ fn ring_document_round_trips_through_json() {
         ],
         overrides: [(17u32, NodeId::from("n2"))].into(),
         shard_pins: [(17u32, vec![NodeId::from("n2")])].into(),
+        frozen_shards: [17u32].into(),
         balancer: BalancerConfig::default(),
     };
 

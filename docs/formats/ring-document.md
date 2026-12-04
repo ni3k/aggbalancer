@@ -19,6 +19,7 @@ epoch.
   ],
   "overrides": {"17": "n8", "900": "n9"},
   "shard_pins": {"17": ["n7", "n8", "n9"]},
+  "frozen_shards": [900],
   "balancer": {
     "max_moves_per_minute": 8,
     "shard_cooldown_secs": 600,
@@ -39,6 +40,9 @@ epoch.
   not tenants, so the coordinator resolves `pin` rules to the shards the tenant
   owns and records the allowed node set here. A shard listed here may only be
   placed on those nodes.
+- `frozen_shards` is the materialized form of `autobalance: false` and active
+  `reserve` rules. The balancer never moves these shards; an explicit operator
+  override still wins.
 - Exactly one action field per rule. Validation lives in `aggbalancer-rules`.
 - `reserve.from` / `reserve.until` are RFC 3339 timestamps.
 

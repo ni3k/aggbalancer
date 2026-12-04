@@ -4,7 +4,7 @@
 //! both compare-and-swap updates of this object, which is why they cannot race
 //! (see `docs/bucket-layout.md` and issue #5).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +105,10 @@ pub struct RingDocument {
     /// tenant pin to the set of shards that tenant owns and records it here.
     #[serde(default)]
     pub shard_pins: BTreeMap<ShardId, Vec<NodeId>>,
+    /// Shards the balancer must never move (materialized `autobalance: false`
+    /// and active reserve windows). Overrides written by an operator still win.
+    #[serde(default)]
+    pub frozen_shards: BTreeSet<ShardId>,
     #[serde(default)]
     pub balancer: BalancerConfig,
 }
@@ -122,6 +126,7 @@ impl Default for RingDocument {
             rules: Vec::new(),
             overrides: BTreeMap::new(),
             shard_pins: BTreeMap::new(),
+            frozen_shards: BTreeSet::new(),
             balancer: BalancerConfig::default(),
         }
     }
