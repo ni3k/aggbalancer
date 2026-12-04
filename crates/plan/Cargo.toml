@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Plan AST, expressions, accumulators and the event-time execution engine"
 
 [dependencies]
-aggbalancer-core = { path = "../core" }
+num-bigint = "0.4"
+num-traits = "0.2"
