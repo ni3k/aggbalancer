@@ -96,10 +96,18 @@ node can fetch only the blocks for its shard.
 
 ### Sealing
 
-Before replaying a dead node's log, the new owner writes a zero-byte object
-`wal/<node>/<incarnation>/<next_seq:020>.seal` with `put_if_absent`. If a zombie
-writer tries to upload at that sequence, its `put_if_absent` fails. The seal is
-not a WAL object and is skipped by readers.
+Before replaying a dead node's log, the new owner writes two objects with
+`put_if_absent`:
+
+- `wal/<node>/<incarnation>/<next_seq:020>.seal` — a zero-byte marker used to
+  discover the seal;
+- `wal/<node>/<incarnation>/<next_seq:020>` — a valid empty WAL object (header,
+  empty footer and trailer) at the exact key a zombie uploader would use.
+
+The second object is the sequence barrier: a zombie's `put_if_absent` at
+`next_seq` fails, it knows it is fenced, and it acknowledges nothing further. An
+existing seal is success (idempotent). Readers skip `.seal` markers; the empty
+barrier opens normally and yields zero records.
 
 ### Compaction
 

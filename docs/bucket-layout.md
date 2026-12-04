@@ -66,9 +66,10 @@ Uploaded log object. `seq` is a zero-padded 20-digit decimal so lexical order is
 numeric order. Written with `put_if_absent`: a collision means the writer is
 fenced. Format: [`wal-object.md`](formats/wal-object.md).
 
-`<seq>.seal` is a zero-byte object written with `put_if_absent` by a new owner
-before replaying a dead node's log. It occupies the next sequence number, so a
-zombie uploader collides.
+`<seq>.seal` is a zero-byte marker written with `put_if_absent` by a new owner
+before replaying a dead node's log. The same seal also writes a valid empty WAL
+object at the exact upload key `wal/<node>/<incarnation>/<seq>`, which is the
+sequence barrier: a zombie's next upload collides with it and is fenced.
 
 ## `shards/<shard>/manifest`
 

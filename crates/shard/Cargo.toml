@@ -15,3 +15,5 @@ thiserror = "2"
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
 aggbalancer-objstore = { path = "../objstore" }
+aggbalancer-wal = { path = "../wal" }
+async-trait = "0.1"
