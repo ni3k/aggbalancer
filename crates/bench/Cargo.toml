@@ -16,3 +16,28 @@ aggbalancer-wal = { path = "../wal" }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+aggbalancer-ingest = { path = "../ingest" }
+aggbalancer-shard = { path = "../shard" }
+criterion = "0.5"
+
+[[bench]]
+name = "placement"
+harness = false
+
+[[bench]]
+name = "wal"
+harness = false
+
+[[bench]]
+name = "recovery"
+harness = false
+
+[[bench]]
+name = "e2e_likes"
+harness = false
+
+[[bench]]
+name = "snapshot_codec"
+harness = false
