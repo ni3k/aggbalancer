@@ -7,3 +7,5 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+crc32c = "0.6"
+thiserror = "2"

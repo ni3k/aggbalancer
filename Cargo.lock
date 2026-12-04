@@ -59,10 +59,8 @@ dependencies = [
 name = "aggbalancer-plan"
 version = "0.1.0"
 dependencies = [
- "aggbalancer-core",
  "num-bigint",
  "num-traits",
- "thiserror",
 ]
 
 [[package]]

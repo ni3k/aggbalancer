@@ -11,7 +11,7 @@ All integers are little-endian. Times are milliseconds since the Unix epoch.
 ## Record
 
 ```
-u32  record_len      # bytes after this field
+u32  record_len      # bytes after this field, including alignment padding
 u32  shard
 u64  seq             # per-incarnation, strictly increasing
 i64  event_time_ms
@@ -19,11 +19,13 @@ u8   flags           # bit 0: event_id present
 [u16 event_id_len, event_id bytes]   # only when bit 0 is set
 u32  payload_len
      payload bytes
-     padding to 8-byte alignment
+     zero padding so the body (the bytes after record_len) is 8-byte aligned
 ```
 
-`record_len` allows a reader to skip a partially written tail. A record whose CRC
-does not match is treated as the end of the readable log.
+`record_len` counts every byte after itself, **including the trailing zero
+padding**; the padding is ignored when decoding. In the local WAL,
+`frame_len == record_len` and the CRC is computed over the padded body. A record
+whose CRC does not match is treated as the end of the readable log.
 
 ## Local WAL
 
