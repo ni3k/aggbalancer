@@ -34,7 +34,8 @@ is the dependency order from the architecture doc.
 | 18 | CLI | ✅ done | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
 | 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | ✅ done | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
-| 21 | Node daemon wiring | 🚧 in progress | [#21](https://github.com/ni3k/aggbalancer/issues/21) |
+| 21 | Node daemon wiring | ✅ done | [#21](https://github.com/ni3k/aggbalancer/issues/21) |
+| 22 | Wire balancer into the daemon | 🚧 in progress | [#22](https://github.com/ni3k/aggbalancer/issues/22) |
 
 After #1, tracks 2, 4, 7 and 12 can proceed in parallel. #16 is the integration
 point where the storage, compute and control tracks meet.
