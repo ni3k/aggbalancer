@@ -505,7 +505,7 @@ async fn non_leader_does_not_mutate_ring_or_shard_serving_state() {
 
 struct RecordingHook {
     calls: Arc<AtomicUsize>,
-    change: BalancerChange,
+    change: std::sync::Mutex<Option<BalancerChange>>,
 }
 
 #[async_trait]
@@ -515,12 +515,12 @@ impl BalancerHook for RecordingHook {
         _context: BalancerContext,
     ) -> aggbalancer_coord::Result<Option<BalancerChange>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(Some(self.change.clone()))
+        Ok(self.change.lock().expect("hook mutex").take())
     }
 }
 
 #[tokio::test]
-async fn balancer_hook_is_invoked_and_its_change_applied_exactly_once() {
+async fn balancer_hook_runs_every_reconcile_and_applies_its_change_once() {
     let store = Arc::new(MemoryStore::new());
     let clock = Arc::new(FakeClock::new(1_000));
     let leases = LeaseStore::new(store.clone(), clock.clone());
@@ -534,7 +534,7 @@ async fn balancer_hook_is_invoked_and_its_change_applied_exactly_once() {
     overrides.insert(7 as ShardId, NodeId::from("n1"));
     let hook = RecordingHook {
         calls: calls.clone(),
-        change: BalancerChange::overrides(overrides),
+        change: std::sync::Mutex::new(Some(BalancerChange::overrides(overrides))),
     };
     let mut controller = Controller::with_hook(
         store.clone(),
@@ -562,22 +562,22 @@ async fn balancer_hook_is_invoked_and_its_change_applied_exactly_once() {
     assert_eq!(status.removed_nodes, 1);
     assert_eq!(
         calls.load(Ordering::SeqCst),
-        1,
-        "one membership change, one hook call"
+        3,
+        "the hook runs on every reconcile"
     );
 
     let loaded = ring.load().await.unwrap().unwrap();
     assert_eq!(loaded.document.version, Epoch(3));
     assert_eq!(loaded.document.overrides.get(&7), Some(&NodeId::from("n1")));
 
-    // The hook is not re-run without another membership change.
+    // The hook still runs, but returns None, so the ring does not change.
     clock.advance(1_000);
     leases
         .renew(&NodeId::from("n1"), "10.0.0.9:n1", Incarnation(1))
         .await
         .unwrap();
     controller.tick().await.unwrap();
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(
         ring.load().await.unwrap().unwrap().document.version,
         Epoch(3)

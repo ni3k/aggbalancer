@@ -10,7 +10,7 @@
 //!    monotonic clock into a [`StalenessTracker`].
 //! 3. Mark stale members [`MemberState::Dead`], then remove them once a
 //!    configurable grace has elapsed (immediately when the grace is zero).
-//! 4. Call an injected [`BalancerHook`] after membership changes. The hook's
+//! 4. Call an injected [`BalancerHook`] on every reconcile. The hook's
 //!    change is applied through the same ring compare-and-swap.
 //!
 //! Shard serving is deliberately out of scope here: the controller never reads
@@ -474,22 +474,23 @@ impl Controller {
             removed.push(id);
         }
 
-        // Invoke the balancer exactly once per reconcile in which membership
-        // changed. Its change is a normal ring compare-and-swap.
-        if !marked_dead.is_empty() || !removed.is_empty() {
-            let context = BalancerContext {
-                ring: loaded.document.clone(),
-                marked_dead,
-                removed,
-            };
-            if let Some(change) = self.hook.balance(context).await? {
-                let updated = self.apply_balancer_change(change).await?;
-                if let Some(document) = updated {
-                    loaded.document = document;
-                } else {
-                    self.status.last_reconcile_ms = self.clock.monotonic_millis();
-                    return Ok(self.status());
-                }
+        // Invoke the balancer exactly once per reconcile, not only when
+        // membership changes: load-driven moves and desired_nodes need a
+        // periodic trigger. The hook is expected to return None when there is
+        // nothing to do, so this does not churn the ring. Its change is a
+        // normal ring compare-and-swap.
+        let context = BalancerContext {
+            ring: loaded.document.clone(),
+            marked_dead,
+            removed,
+        };
+        if let Some(change) = self.hook.balance(context).await? {
+            let updated = self.apply_balancer_change(change).await?;
+            if let Some(document) = updated {
+                loaded.document = document;
+            } else {
+                self.status.last_reconcile_ms = self.clock.monotonic_millis();
+                return Ok(self.status());
             }
         }
 
