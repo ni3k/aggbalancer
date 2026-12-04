@@ -99,6 +99,12 @@ pub struct RingDocument {
     /// Explicit per-shard moves written by the balancer or by `ctl shard move`.
     #[serde(default)]
     pub overrides: BTreeMap<ShardId, NodeId>,
+    /// Materialized tenant pins: shards that may only be placed on these nodes.
+    ///
+    /// Placement sees shard ids, not tenants, so the coordinator resolves a
+    /// tenant pin to the set of shards that tenant owns and records it here.
+    #[serde(default)]
+    pub shard_pins: BTreeMap<ShardId, Vec<NodeId>>,
     #[serde(default)]
     pub balancer: BalancerConfig,
 }
@@ -115,6 +121,7 @@ impl Default for RingDocument {
             members: Vec::new(),
             rules: Vec::new(),
             overrides: BTreeMap::new(),
+            shard_pins: BTreeMap::new(),
             balancer: BalancerConfig::default(),
         }
     }

@@ -63,7 +63,8 @@ It works in this order:
 
 1. Remove draining and dead nodes from the candidates.
 2. For shards belonging to a pinned tenant, restrict the candidates to the pinned
-   nodes.
+   nodes. The coordinator materializes these pins into `shard_pins`, because the
+   placement function sees shard ids rather than tenant names.
 3. If a valid override exists for the shard (its target is alive and allowed),
    use it.
 4. Otherwise use weighted rendezvous hashing: score each candidate
