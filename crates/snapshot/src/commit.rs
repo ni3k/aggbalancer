@@ -1,7 +1,7 @@
 //! Fenced snapshot commits.
 
 use aggbalancer_core::{Incarnation, NodeId, ObjectStore, ShardId};
-use aggbalancer_shard::{Manifest, ManifestStore, SnapshotPointer};
+use aggbalancer_manifest::{Manifest, ManifestStore, SnapshotPointer};
 
 use crate::error::SnapshotError;
 
@@ -10,7 +10,7 @@ use crate::error::SnapshotError;
 /// This is a thin, typed wrapper around
 /// [`ManifestStore::commit_snapshot`]. The writer must still own `shard` at
 /// `expected_epoch`; a slower or stale writer receives
-/// [`SnapshotError::Manifest`] containing [`aggbalancer_shard::ManifestError::Fenced`].
+/// [`SnapshotError::Manifest`] containing [`aggbalancer_manifest::ManifestError::Fenced`].
 /// A concurrent commit that lost the compare-and-swap receives `LostRace`.
 pub async fn commit_snapshot<S: ObjectStore>(
     manifests: &ManifestStore<S>,

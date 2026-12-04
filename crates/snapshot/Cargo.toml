@@ -9,7 +9,7 @@ repository.workspace = true
 aggbalancer-core = { path = "../core" }
 aggbalancer-plan = { path = "../plan" }
 aggbalancer-wal = { path = "../wal" }
-aggbalancer-shard = { path = "../shard" }
+aggbalancer-manifest = { path = "../manifest" }
 async-trait = "0.1"
 crc32c = "0.6"
 thiserror = "2"

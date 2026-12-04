@@ -1,7 +1,7 @@
 //! Blob storage for snapshots.
 
 use aggbalancer_core::{ObjectStore, PutOutcome, ShardId};
-use aggbalancer_shard::SnapshotPointer;
+use aggbalancer_manifest::SnapshotPointer;
 
 use crate::container::{Snapshot, blob_key, parse_blob_key};
 use crate::error::SnapshotError;

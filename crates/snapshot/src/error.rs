@@ -3,8 +3,8 @@
 use std::fmt;
 
 use aggbalancer_core::{ShardId, StoreError};
+use aggbalancer_manifest::ManifestError;
 use aggbalancer_plan::PlanError;
-use aggbalancer_shard::ManifestError;
 use aggbalancer_wal::WalError;
 use thiserror::Error;
 

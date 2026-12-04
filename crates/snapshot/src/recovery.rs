@@ -78,7 +78,7 @@ pub struct RecoveryReport {
     /// WAL object bytes range-read (trailers, footers and matching blocks).
     pub bytes_read: u64,
     /// Result of sealing the previous owner's WAL, when requested.
-    pub seal: Option<aggbalancer_shard::SealOutcome>,
+    pub seal: Option<aggbalancer_manifest::SealOutcome>,
 }
 
 impl RecoveryReport {
@@ -155,7 +155,7 @@ impl Recovery {
 /// no manifest has nothing to recover and yields an empty [`Recovery`].
 pub async fn recover<S, M>(
     snapshots: &SnapshotStore<S>,
-    manifests: &aggbalancer_shard::ManifestStore<M>,
+    manifests: &aggbalancer_manifest::ManifestStore<M>,
     shard: ShardId,
     config: &RecoveryConfig,
 ) -> Result<Recovery, SnapshotError>
@@ -241,7 +241,7 @@ where
 /// responsible for decoding the opaque record payload into an engine event.
 pub async fn recover_into<S, M, F>(
     snapshots: &SnapshotStore<S>,
-    manifests: &aggbalancer_shard::ManifestStore<M>,
+    manifests: &aggbalancer_manifest::ManifestStore<M>,
     shard: ShardId,
     engine: &mut Engine,
     config: &RecoveryConfig,

@@ -70,6 +70,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aggbalancer-manifest"
+version = "0.1.0"
+dependencies = [
+ "aggbalancer-core",
+ "aggbalancer-objstore",
+ "aggbalancer-wal",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "aggbalancer-metrics"
 version = "0.1.0"
 dependencies = [
@@ -125,6 +139,7 @@ dependencies = [
  "aggbalancer-coord",
  "aggbalancer-core",
  "aggbalancer-ingest",
+ "aggbalancer-manifest",
  "aggbalancer-objstore",
  "aggbalancer-placement",
  "aggbalancer-plan",
@@ -159,9 +174,9 @@ name = "aggbalancer-snapshot"
 version = "0.1.0"
 dependencies = [
  "aggbalancer-core",
+ "aggbalancer-manifest",
  "aggbalancer-objstore",
  "aggbalancer-plan",
- "aggbalancer-shard",
  "aggbalancer-wal",
  "async-trait",
  "crc32c",

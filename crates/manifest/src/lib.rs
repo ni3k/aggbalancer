@@ -794,7 +794,7 @@ impl<S: ObjectStore> ManifestStore<S> {
     /// `wal/<node>/<incarnation>/<next_seq:020>` key, the seal also places a
     /// valid empty WAL object at the exact upload key. A live writer that
     /// uploads at the same sequence therefore gets a real `put_if_absent`
-    /// collision and [`crate::manifest::Fence::upload_collision`] maps it to
+    /// collision and [`crate::Fence::upload_collision`] maps it to
     /// [`ManifestError::Fenced`]. The empty WAL object opens cleanly with the
     /// WAL `WalObjectReader` and contains no records.
     ///

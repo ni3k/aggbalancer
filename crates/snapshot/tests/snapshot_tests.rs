@@ -6,11 +6,11 @@ use aggbalancer_core::object_store::StoreResult;
 use aggbalancer_core::{
     AckMode, Incarnation, NodeId, Object, ObjectMeta, ObjectStore, PutOutcome, ShardId,
 };
+use aggbalancer_manifest::{ManifestStore, SnapshotPointer, seal_key};
 use aggbalancer_objstore::MemoryStore;
 use aggbalancer_plan::{
     AggregateSpec, CompiledPlan, Engine, Event, Expr, GroupKey, Plan, Row, Value,
 };
-use aggbalancer_shard::{ManifestStore, SnapshotPointer, seal_key};
 use aggbalancer_snapshot::{
     HEADER_LEN, RecoveryConfig, Snapshot, SnapshotError, SnapshotPolicy, SnapshotStore, blob_key,
     commit_snapshot, recover, recover_into,
@@ -269,7 +269,7 @@ async fn commit_snapshot_succeeds_for_owner_and_fences_stale_epoch() {
     assert!(
         matches!(
             stale,
-            SnapshotError::Manifest(aggbalancer_shard::ManifestError::Fenced(_))
+            SnapshotError::Manifest(aggbalancer_manifest::ManifestError::Fenced(_))
         ),
         "expected Fenced, got {stale:?}"
     );
@@ -404,7 +404,7 @@ async fn recovery_with_snapshot_reads_only_blocks_after_covered_seq() {
     assert_eq!(report.snapshot_covered_seq, Some(4));
     assert_eq!(report.records_replayed, 5);
     assert_eq!(recovered.snapshot_state(), clean_replay().snapshot_state());
-    assert_eq!(report.seal, Some(aggbalancer_shard::SealOutcome::Sealed));
+    assert_eq!(report.seal, Some(aggbalancer_manifest::SealOutcome::Sealed));
     assert!(
         store
             .get(&seal_key(

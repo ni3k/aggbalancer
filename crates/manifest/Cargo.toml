@@ -1,0 +1,19 @@
+[package]
+name = "aggbalancer-manifest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shard manifests, compare-and-swap epochs and writer fencing"
+
+[dependencies]
+aggbalancer-core = { path = "../core" }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+aggbalancer-objstore = { path = "../objstore" }
+aggbalancer-wal = { path = "../wal" }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

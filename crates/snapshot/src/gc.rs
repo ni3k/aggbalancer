@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use aggbalancer_core::{NodeId, ObjectMeta, ObjectStore, ShardId};
-use aggbalancer_shard::{Manifest, ManifestStore, parse_manifest_key};
+use aggbalancer_manifest::{Manifest, ManifestStore, parse_manifest_key};
 use aggbalancer_wal::{FooterEntry, WalObjectReader};
 
 use crate::container::parse_blob_key;
@@ -173,17 +173,9 @@ pub trait SnapshotForcer: Send + Sync {
     async fn force_snapshot(&mut self, shard: ShardId) -> Result<(), SnapshotError>;
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct GcState {
     force_needed: BTreeSet<ShardId>,
-}
-
-impl Default for GcState {
-    fn default() -> Self {
-        Self {
-            force_needed: BTreeSet::new(),
-        }
-    }
 }
 
 /// Incremental compaction and garbage collector over one object store.

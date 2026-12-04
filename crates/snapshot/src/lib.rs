@@ -70,6 +70,6 @@ pub use store::SnapshotStore;
 // Re-export the manifest types the public snapshot helpers speak in, so
 // callers do not need a direct dependency purely for a `SnapshotPointer`.
 pub use aggbalancer_core::{Incarnation, NodeId, ShardId};
-pub use aggbalancer_shard::{
+pub use aggbalancer_manifest::{
     Manifest, ManifestError, ManifestState, ManifestStore, SealOutcome, SnapshotPointer,
 };

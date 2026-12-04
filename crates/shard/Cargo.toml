@@ -8,12 +8,22 @@ repository.workspace = true
 [dependencies]
 aggbalancer-plan = { path = "../plan" }
 aggbalancer-core = { path = "../core" }
+aggbalancer-manifest = { path = "../manifest" }
+aggbalancer-snapshot = { path = "../snapshot" }
+aggbalancer-wal = { path = "../wal" }
+aggbalancer-coord = { path = "../coord" }
+aggbalancer-placement = { path = "../placement" }
+aggbalancer-ingest = { path = "../ingest" }
+crc32c = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+zstd = "0.13"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }
 aggbalancer-objstore = { path = "../objstore" }
 aggbalancer-wal = { path = "../wal" }
 async-trait = "0.1"
+tempfile = "3"

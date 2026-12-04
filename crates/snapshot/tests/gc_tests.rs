@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use aggbalancer_core::object_store::StoreResult;
 use aggbalancer_core::{Incarnation, NodeId, Object, ObjectMeta, ObjectStore, PutOutcome, ShardId};
-use aggbalancer_objstore::MemoryStore;
-use aggbalancer_shard::{
+use aggbalancer_manifest::{
     Manifest, ManifestStore, SnapshotPointer, encode_manifest, manifest_key, seal_key,
 };
+use aggbalancer_objstore::MemoryStore;
 use aggbalancer_snapshot::{
     Gc, GcConfig, SnapshotError, SnapshotForcer, WAL_PREFIX, blob_key, commit_snapshot,
 };
@@ -201,11 +201,11 @@ impl ObjectStore for RacyManifestStore {
     async fn get(&self, key: &str) -> StoreResult<Option<Object>> {
         if self.armed.load(Ordering::SeqCst) && key == manifest_key(self.shard) {
             let read = self.reads.fetch_add(1, Ordering::SeqCst);
-            if read == 0 {
-                if let Some(mut object) = self.inner.get(key).await? {
-                    object.data = self.lie.clone();
-                    return Ok(Some(object));
-                }
+            if read == 0
+                && let Some(mut object) = self.inner.get(key).await?
+            {
+                object.data = self.lie.clone();
+                return Ok(Some(object));
             }
         }
         self.inner.get(key).await
