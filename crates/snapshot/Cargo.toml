@@ -7,3 +7,14 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+aggbalancer-plan = { path = "../plan" }
+aggbalancer-wal = { path = "../wal" }
+aggbalancer-shard = { path = "../shard" }
+crc32c = "0.6"
+thiserror = "2"
+zstd = "0.13"
+
+[dev-dependencies]
+aggbalancer-objstore = { path = "../objstore" }
+async-trait = "0.1"
+tokio = { version = "1", features = ["full"] }
