@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use aggbalancer_core::{AckMode, NodeId, RingDocument, ShardId, StreamName, TenantId, shard_for};
 use aggbalancer_placement::RendezvousPlacement;
@@ -14,6 +15,7 @@ use crate::backpressure::{Gate, GateStats};
 use crate::dedupe::ShardDeduper;
 use crate::error::{DEFAULT_RETRY_AFTER_SECS, IngestError};
 use crate::event::parse_batch;
+use crate::observer::{IngestObservation, IngestObserver};
 use crate::policy::{AckPolicy, RuleAckPolicy};
 use crate::ring::RingProvider;
 use crate::sink::{Forwarded, Forwarder, ShardSink};
@@ -142,6 +144,7 @@ pub struct Ingestor {
     config: IngestConfig,
     gate: Arc<Gate>,
     dedupe: Arc<ShardDeduper>,
+    observer: Option<Arc<dyn IngestObserver>>,
 }
 
 impl Ingestor {
@@ -164,6 +167,7 @@ impl Ingestor {
             ack_policy: Arc::new(RuleAckPolicy),
             gate: Gate::new(config.max_in_flight, config.max_in_flight_bytes),
             dedupe: Arc::new(ShardDeduper::new(config.dedupe_capacity)),
+            observer: None,
             config,
         }
     }
@@ -182,6 +186,16 @@ impl Ingestor {
         A: AckPolicy + 'static,
     {
         self.ack_policy = Arc::new(policy);
+        self
+    }
+
+    /// Install an observer for every completed ingest request.
+    ///
+    /// The default is no observer, so the write path has no metrics-library
+    /// dependency. When set, [`IngestObserver::observe`] is called exactly once
+    /// per return from [`Ingestor::ingest`], including error paths.
+    pub fn with_observer(mut self, observer: Arc<dyn IngestObserver>) -> Self {
+        self.observer = Some(observer);
         self
     }
 
@@ -206,7 +220,54 @@ impl Ingestor {
     /// [`crate::FORWARDED_HEADER`]. If this node is not the owner in that case,
     /// the call returns [`IngestError::ForwardingLoop`] instead of forwarding
     /// again.
+    ///
+    /// If an observer was installed with [`Ingestor::with_observer`], it is
+    /// called exactly once before this method returns, with the elapsed wall
+    /// time of the whole call.
     pub async fn ingest(
+        &self,
+        tenant: &TenantId,
+        stream: &StreamName,
+        body: &[u8],
+        forwarded: bool,
+    ) -> Result<IngestOutcome, IngestError> {
+        let started = Instant::now();
+        let result = self.ingest_inner(tenant, stream, body, forwarded).await;
+
+        if let Some(observer) = &self.observer {
+            let observation = match &result {
+                Ok(IngestOutcome::Local {
+                    accepted,
+                    duplicate,
+                    ack_mode,
+                }) => {
+                    if *accepted == 0 && *duplicate > 0 {
+                        IngestObservation::Duplicate {
+                            duplicate: *duplicate,
+                            ack_mode: *ack_mode,
+                        }
+                    } else {
+                        IngestObservation::Accepted {
+                            accepted: *accepted,
+                            duplicate: *duplicate,
+                            ack_mode: *ack_mode,
+                        }
+                    }
+                }
+                Ok(IngestOutcome::Forwarded(forwarded)) => IngestObservation::Forwarded {
+                    status: forwarded.status,
+                    accepted: forwarded.accepted,
+                    duplicate: forwarded.duplicate,
+                },
+                Err(error) => IngestObservation::Rejected(error),
+            };
+            observer.observe(observation, started.elapsed());
+        }
+
+        result
+    }
+
+    async fn ingest_inner(
         &self,
         tenant: &TenantId,
         stream: &StreamName,

@@ -11,7 +11,7 @@ use aggbalancer_core::{
 };
 use aggbalancer_ingest::{
     AppendAck, FORWARDED_HEADER, Forwarded, Forwarder, IngestConfig, IngestError, IngestEvent,
-    IngestOutcome, Ingestor, ShardSink, StaticRing, router,
+    IngestObservation, IngestObserver, IngestOutcome, Ingestor, ShardSink, StaticRing, router,
 };
 use async_trait::async_trait;
 use axum::body::Body;
@@ -458,6 +458,255 @@ async fn concurrent_duplicate_submissions_append_once() {
     let calls = sink.calls().await;
     assert_eq!(calls.len(), 1, "the racing duplicate must not append twice");
     assert_eq!(calls[0].events.len(), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Observer seam
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Recorded {
+    Accepted {
+        accepted: u64,
+        duplicate: u64,
+        ack_mode: AckMode,
+    },
+    Duplicate {
+        duplicate: u64,
+        ack_mode: AckMode,
+    },
+    Forwarded {
+        status: u16,
+        accepted: u64,
+        duplicate: u64,
+    },
+    Rejected {
+        status: u16,
+        message: String,
+    },
+}
+
+#[derive(Default)]
+struct RecordingObserver {
+    observations: std::sync::Mutex<Vec<(Recorded, Duration)>>,
+}
+
+impl RecordingObserver {
+    fn observations(&self) -> Vec<(Recorded, Duration)> {
+        self.observations.lock().expect("observer lock").clone()
+    }
+}
+
+impl IngestObserver for RecordingObserver {
+    fn observe(&self, observation: IngestObservation<'_>, elapsed: Duration) {
+        let recorded = match observation {
+            IngestObservation::Accepted {
+                accepted,
+                duplicate,
+                ack_mode,
+            } => Recorded::Accepted {
+                accepted,
+                duplicate,
+                ack_mode,
+            },
+            IngestObservation::Duplicate {
+                duplicate,
+                ack_mode,
+            } => Recorded::Duplicate {
+                duplicate,
+                ack_mode,
+            },
+            IngestObservation::Forwarded {
+                status,
+                accepted,
+                duplicate,
+            } => Recorded::Forwarded {
+                status,
+                accepted,
+                duplicate,
+            },
+            IngestObservation::Rejected(error) => Recorded::Rejected {
+                status: error.status_code(),
+                message: error.to_string(),
+            },
+        };
+        self.observations
+            .lock()
+            .expect("observer lock")
+            .push((recorded, elapsed));
+    }
+}
+
+#[tokio::test]
+async fn observer_reports_local_accepted_with_ack_mode_and_elapsed() {
+    let (ring, _shard) = ring_with_owner("acme", "events", "n2", Vec::new());
+    let observer = Arc::new(RecordingObserver::default());
+    let ingestor = Ingestor::new(
+        "n2",
+        ring,
+        Arc::new(FakeSink::default()),
+        Arc::new(FakeForwarder::default()),
+    )
+    .with_observer(observer.clone());
+
+    let body = ndjson(&[event_line(1, Some("a")), event_line(2, Some("b"))]);
+    ingestor
+        .ingest(&tenant("acme"), &stream("events"), body.as_bytes(), false)
+        .await
+        .expect("local ingest");
+
+    let observations = observer.observations();
+    assert_eq!(
+        observations.len(),
+        1,
+        "observer must be called exactly once"
+    );
+    assert_eq!(
+        observations[0].0,
+        Recorded::Accepted {
+            accepted: 2,
+            duplicate: 0,
+            ack_mode: AckMode::Upload,
+        }
+    );
+    assert!(
+        observations[0].1 >= Duration::ZERO,
+        "elapsed duration must be non-negative"
+    );
+}
+
+#[tokio::test]
+async fn observer_reports_duplicate_with_preserved_fsync_ack_mode() {
+    let rule = Rule {
+        matcher: RuleMatch {
+            tenant: Some(tenant("acme")),
+            stream: Some(stream("audit")),
+            node: None,
+        },
+        ack: Some(AckMode::Fsync),
+        ..Rule::default()
+    };
+    let (ring, _shard) = ring_with_owner("acme", "audit", "n2", vec![rule]);
+    let observer = Arc::new(RecordingObserver::default());
+    let ingestor = Ingestor::new(
+        "n2",
+        ring,
+        Arc::new(FakeSink::default()),
+        Arc::new(FakeForwarder::default()),
+    )
+    .with_observer(observer.clone());
+
+    let body = ndjson(&[event_line(1, Some("same"))]);
+    ingestor
+        .ingest(&tenant("acme"), &stream("audit"), body.as_bytes(), false)
+        .await
+        .expect("first ingest");
+    ingestor
+        .ingest(&tenant("acme"), &stream("audit"), body.as_bytes(), false)
+        .await
+        .expect("duplicate ingest");
+
+    let observations = observer.observations();
+    assert_eq!(observations.len(), 2, "one observation per request");
+    assert_eq!(
+        observations[0].0,
+        Recorded::Accepted {
+            accepted: 1,
+            duplicate: 0,
+            ack_mode: AckMode::Fsync,
+        }
+    );
+    assert_eq!(
+        observations[1].0,
+        Recorded::Duplicate {
+            duplicate: 1,
+            ack_mode: AckMode::Fsync,
+        }
+    );
+    assert!(
+        observations
+            .iter()
+            .all(|(_, elapsed)| *elapsed >= Duration::ZERO)
+    );
+}
+
+#[tokio::test]
+async fn observer_reports_forwarded_owner_result() {
+    let (ring, _shard) = ring_with_owner("acme", "events", "n1", Vec::new());
+    let forwarder = Arc::new(FakeForwarder::new(Forwarded::new(202, 3, 1, Vec::new())));
+    let observer = Arc::new(RecordingObserver::default());
+    let ingestor = Ingestor::new("n2", ring, Arc::new(FakeSink::default()), forwarder)
+        .with_observer(observer.clone());
+
+    let body = ndjson(&[event_line(1, Some("a"))]);
+    ingestor
+        .ingest(&tenant("acme"), &stream("events"), body.as_bytes(), false)
+        .await
+        .expect("forwarded ingest");
+
+    let observations = observer.observations();
+    assert_eq!(observations.len(), 1);
+    assert_eq!(
+        observations[0].0,
+        Recorded::Forwarded {
+            status: 202,
+            accepted: 3,
+            duplicate: 1,
+        }
+    );
+}
+
+#[tokio::test]
+async fn observer_reports_parse_and_backpressure_errors_once() {
+    let (ring, _shard) = ring_with_owner("acme", "events", "n2", Vec::new());
+    let observer = Arc::new(RecordingObserver::default());
+    let parse_ingestor = Ingestor::new(
+        "n2",
+        ring.clone(),
+        Arc::new(FakeSink::default()),
+        Arc::new(FakeForwarder::default()),
+    )
+    .with_observer(observer.clone());
+
+    let error = parse_ingestor
+        .ingest(&tenant("acme"), &stream("events"), b"not json\n", false)
+        .await
+        .expect_err("malformed input must fail");
+    assert_eq!(error.status_code(), 400);
+
+    let backpressure_ingestor = Ingestor::new(
+        "n2",
+        ring,
+        Arc::new(FakeSink::default()),
+        Arc::new(FakeForwarder::default()),
+    )
+    .with_config(
+        IngestConfig::default()
+            .with_max_in_flight_bytes(4)
+            .with_retry_after_secs(3),
+    )
+    .with_observer(observer.clone());
+    let error = backpressure_ingestor
+        .ingest(&tenant("acme"), &stream("events"), b"{\"ts\":1}\n", false)
+        .await
+        .expect_err("backpressure must fail");
+    assert_eq!(error.status_code(), 503);
+
+    let observations = observer.observations();
+    assert_eq!(observations.len(), 2, "one observation per request");
+    assert!(matches!(
+        observations[0].0,
+        Recorded::Rejected { status: 400, .. }
+    ));
+    assert!(matches!(
+        observations[1].0,
+        Recorded::Rejected { status: 503, .. }
+    ));
+    assert!(
+        observations
+            .iter()
+            .all(|(_, elapsed)| *elapsed >= Duration::ZERO)
+    );
 }
 
 // ---------------------------------------------------------------------------

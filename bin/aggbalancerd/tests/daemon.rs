@@ -7,7 +7,10 @@
 use std::sync::Arc;
 
 use aggbalancer_coord::{LeaseStore, RingStore, lease_key};
-use aggbalancer_core::{MemberState, NodeId, ObjectStore, SystemClock};
+use aggbalancer_core::{
+    AckMode, Incarnation, Member, MemberState, NodeId, ObjectStore, RingDocument, Rule, RuleMatch,
+    StreamName, SystemClock, TenantId,
+};
 use aggbalancer_objstore::MemoryStore;
 use aggbalancerd::{Config, ConfigError, DaemonError, RunningNode, SharedStore, StoreSpec};
 use axum::Router;
@@ -65,6 +68,14 @@ async fn send(app: Router, method: Method, uri: &str, body: &str) -> (StatusCode
         .expect("collect body")
         .to_bytes();
     (status, bytes.to_vec())
+}
+
+fn metric_value(text: &str, name: &str, labels: &str) -> f64 {
+    let needle = format!("{name}{labels} ");
+    text.lines()
+        .find_map(|line| line.strip_prefix(&needle))
+        .and_then(|value| value.parse::<f64>().ok())
+        .unwrap_or_else(|| panic!("metric {needle:?} missing from:\n{text}"))
 }
 
 #[tokio::test]
@@ -307,6 +318,183 @@ async fn metrics_and_health_return_200() {
     assert_eq!(status, StatusCode::OK);
     let json: serde_json::Value = serde_json::from_slice(&body).expect("health JSON");
     assert_eq!(json["status"], "ok");
+
+    node.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn ingest_updates_prometheus_counters() {
+    let (_temp, _store, mut node) = start_node().await;
+    let app = node.router();
+
+    let (_, body) = send(app.clone(), Method::GET, "/metrics", "").await;
+    let before = String::from_utf8(body).expect("metrics UTF-8");
+    let accepted_before = metric_value(
+        &before,
+        "aggbalancer_ingest_events_total",
+        "{result=\"accepted\"}",
+    );
+    let duplicate_before = metric_value(
+        &before,
+        "aggbalancer_ingest_events_total",
+        "{result=\"duplicate\"}",
+    );
+    let rejected_batches_before = metric_value(
+        &before,
+        "aggbalancer_ingest_batches_total",
+        "{result=\"rejected\"}",
+    );
+    let upload_ack_before = metric_value(
+        &before,
+        "aggbalancer_ack_latency_seconds_count",
+        "{ack=\"upload\"}",
+    );
+
+    let valid = "{\"ts\":1000,\"id\":\"metrics-a\"}\n{\"ts\":2000,\"id\":\"metrics-b\"}\n";
+    let (status, response) = send(app.clone(), Method::POST, "/ingest/demo/events", valid).await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&response).expect("ingest JSON");
+    assert_eq!(json["accepted"], 2);
+
+    let (_, body) = send(app.clone(), Method::GET, "/metrics", "").await;
+    let after = String::from_utf8(body).expect("metrics UTF-8");
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ingest_events_total",
+            "{result=\"accepted\"}"
+        ) > accepted_before,
+        "accepted events must increase:\n{after}"
+    );
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ingest_batches_total",
+            "{result=\"accepted\"}"
+        ) >= 1.0,
+        "an accepted batch must be recorded:\n{after}"
+    );
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ack_latency_seconds_count",
+            "{ack=\"upload\"}"
+        ) > upload_ack_before,
+        "the default upload ack latency must be observed:\n{after}"
+    );
+
+    // Repeating the same ids is an acknowledgement of duplicates, not a new
+    // append.
+    let (status, response) = send(app.clone(), Method::POST, "/ingest/demo/events", valid).await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+    let json: serde_json::Value = serde_json::from_slice(&response).expect("ingest JSON");
+    assert_eq!(json["duplicate"], 2);
+
+    let (_, body) = send(app.clone(), Method::GET, "/metrics", "").await;
+    let after = String::from_utf8(body).expect("metrics UTF-8");
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ingest_events_total",
+            "{result=\"duplicate\"}"
+        ) > duplicate_before,
+        "duplicate events must increase:\n{after}"
+    );
+
+    // A malformed batch is rejected before it can reach the sink.
+    let malformed = "{\"ts\":1}\nnot json\n";
+    let (status, _) = send(app.clone(), Method::POST, "/ingest/demo/events", malformed).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (_, body) = send(app, Method::GET, "/metrics", "").await;
+    let after = String::from_utf8(body).expect("metrics UTF-8");
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ingest_batches_total",
+            "{result=\"rejected\"}"
+        ) > rejected_batches_before,
+        "rejected batches must increase:\n{after}"
+    );
+
+    node.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test]
+async fn fsync_stream_records_ack_latency() {
+    let temp = temp_dir();
+    let store = SharedStore::new(MemoryStore::new());
+    let config = test_config(&temp);
+
+    let mut document = RingDocument::new(config.shard_count);
+    document.members.push(Member {
+        id: config.node_id.clone(),
+        address: config.bind.to_string(),
+        weight: 1.0,
+        state: MemberState::Active,
+        incarnation: Incarnation(7),
+    });
+    document.rules.push(Rule {
+        matcher: RuleMatch {
+            tenant: Some(TenantId::from("demo")),
+            stream: Some(StreamName::from("audit")),
+            node: None,
+        },
+        ack: Some(AckMode::Fsync),
+        ..Rule::default()
+    });
+    RingStore::new(store.arc())
+        .create(document)
+        .await
+        .expect("create ring with fsync rule");
+
+    let mut node = RunningNode::start_with_store(config, store)
+        .await
+        .expect("start node");
+    let app = node.router();
+
+    let (_, body) = send(app.clone(), Method::GET, "/metrics", "").await;
+    let before = String::from_utf8(body).expect("metrics UTF-8");
+    let fsync_before = metric_value(
+        &before,
+        "aggbalancer_ack_latency_seconds_count",
+        "{ack=\"fsync\"}",
+    );
+
+    let (status, response) = send(
+        app.clone(),
+        Method::POST,
+        "/ingest/demo/audit",
+        "{\"ts\":1000,\"id\":\"fsync-1\"}\n",
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+
+    let (_, body) = send(app, Method::GET, "/metrics", "").await;
+    let after = String::from_utf8(body).expect("metrics UTF-8");
+    assert!(
+        metric_value(
+            &after,
+            "aggbalancer_ack_latency_seconds_count",
+            "{ack=\"fsync\"}"
+        ) > fsync_before,
+        "the fsync ack latency must be observed:\n{after}"
+    );
 
     node.shutdown().await.expect("shutdown");
 }

@@ -21,6 +21,7 @@ mod balancer;
 mod config;
 mod error;
 mod http;
+mod ingest_metrics;
 mod load;
 mod node;
 mod store;
@@ -33,6 +34,7 @@ pub use config::{
     DEFAULT_TENANT, DEFAULT_VIEW, DEFAULT_WAL_DIR, StoreSpec,
 };
 pub use error::DaemonError;
+pub use ingest_metrics::IngestMetricsObserver;
 pub use load::{LOAD_REPORT_INTERVAL_MS, LoadReporter, build_load_report};
 pub use node::{
     CONTROLLER_INTERVAL_MS, DEMO_WINDOW_MS, LIFECYCLE_TICK_MS, RING_POLL_INTERVAL_MS, RunningNode,

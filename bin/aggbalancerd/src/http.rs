@@ -20,6 +20,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value as JsonValue, json};
 
 use crate::balancer::BalancerMetrics;
+use crate::ingest_metrics::IngestMetricsObserver;
 use crate::store::SharedStore;
 
 /// State shared by the query handler and the ingest sink.
@@ -55,12 +56,15 @@ impl HttpState {
 
 /// Build the complete node router.
 pub(crate) fn router(state: HttpState) -> Router {
-    let ingestor = Arc::new(Ingestor::new(
-        state.node.clone(),
-        state.ring.clone(),
-        Arc::clone(&state.manager),
-        ReqwestForwarder::new(),
-    ));
+    let ingestor = Arc::new(
+        Ingestor::new(
+            state.node.clone(),
+            state.ring.clone(),
+            Arc::clone(&state.manager),
+            ReqwestForwarder::new(),
+        )
+        .with_observer(Arc::new(IngestMetricsObserver::new(state.metrics.clone()))),
+    );
 
     let ingest = aggbalancer_ingest::router(ingestor);
     let local = Router::new()
