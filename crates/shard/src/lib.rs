@@ -29,8 +29,8 @@ pub use lifecycle::ShardManager as ShardRuntime;
 /// Alias for the runtime configuration.
 pub use lifecycle::ShardManagerConfig as ShardRuntimeConfig;
 pub use lifecycle::{
-    RecoveryStats, ShardError, ShardManager, ShardManagerConfig, ShardState, ShardStatus,
-    TickReport,
+    RecoveryStats, ShardError, ShardLoadDelta, ShardLoadSample, ShardManager, ShardManagerConfig,
+    ShardState, ShardStatus, TickReport,
 };
 pub use manifest::{
     Fence, FenceGuard, Fenced, MANIFEST_NAME, MANIFESTS_PREFIX, Manifest, ManifestError,

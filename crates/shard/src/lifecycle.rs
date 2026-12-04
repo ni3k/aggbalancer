@@ -251,6 +251,77 @@ pub struct ShardStatus {
     pub history: Vec<ShardState>,
 }
 
+/// Monotonic per-shard append counters used to build load reports.
+///
+/// The counters are owned by the [`ShardManager`] incarnation. They start at
+/// zero when a manager is created and are never persisted, so a node restart
+/// (a new writer incarnation) starts a fresh series. They survive a shard
+/// being recreated in the same manager, because they are keyed by shard rather
+/// than by the current cell.
+///
+/// `state_bytes` is a cached, best-effort estimate of the shard's in-memory
+/// engine state. It is refreshed only by [`ShardManager::refresh_state_bytes`]
+/// (or after recovery), never on the append path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShardLoadSample {
+    /// Events successfully appended and applied since this manager started.
+    pub events_appended: u64,
+    /// Event payload bytes successfully appended since this manager started.
+    pub bytes_appended: u64,
+    /// Last known encoded engine-state size, or zero when not refreshed yet.
+    pub state_bytes: u64,
+}
+
+impl ShardLoadSample {
+    /// Computes the increment since `previous`.
+    ///
+    /// A missing previous sample (for example the first report interval) yields
+    /// zero, not the lifetime totals. Shard counters are monotonic, so a
+    /// counter that appears to go backwards (a restarted incarnation) also
+    /// yields zero rather than a huge spike.
+    #[must_use]
+    pub fn delta_since(&self, previous: Option<&Self>) -> ShardLoadDelta {
+        let Some(previous) = previous else {
+            return ShardLoadDelta::default();
+        };
+        ShardLoadDelta {
+            events: self
+                .events_appended
+                .saturating_sub(previous.events_appended),
+            bytes: self.bytes_appended.saturating_sub(previous.bytes_appended),
+            state_bytes: self.state_bytes,
+        }
+    }
+}
+
+/// Difference between two [`ShardLoadSample`] values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShardLoadDelta {
+    /// Events appended in the interval.
+    pub events: u64,
+    /// Payload bytes appended in the interval.
+    pub bytes: u64,
+    /// Current state-size estimate (not a delta).
+    pub state_bytes: u64,
+}
+
+#[derive(Debug, Default)]
+struct ShardLoadCounters {
+    events_appended: AtomicU64,
+    bytes_appended: AtomicU64,
+    state_bytes: AtomicU64,
+}
+
+impl ShardLoadCounters {
+    fn sample(&self) -> ShardLoadSample {
+        ShardLoadSample {
+            events_appended: self.events_appended.load(Ordering::Relaxed),
+            bytes_appended: self.bytes_appended.load(Ordering::Relaxed),
+            state_bytes: self.state_bytes.load(Ordering::Relaxed),
+        }
+    }
+}
+
 /// Result of one [`ShardManager::tick`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TickReport {
@@ -393,6 +464,8 @@ struct ShardCell {
     state: ShardState,
     /// Atomic mirror so metrics can read state without awaiting a cell lock.
     state_atomic: Arc<AtomicU8>,
+    /// Per-incarnation load counters, shared with the manager's snapshot map.
+    load: Arc<ShardLoadCounters>,
     engine: Engine,
     fence: Option<Fence>,
     last_seq: Option<u64>,
@@ -406,11 +479,17 @@ struct ShardCell {
 }
 
 impl ShardCell {
-    fn new(shard: ShardId, plan: CompiledPlan, state_atomic: Arc<AtomicU8>) -> Self {
+    fn new(
+        shard: ShardId,
+        plan: CompiledPlan,
+        state_atomic: Arc<AtomicU8>,
+        load: Arc<ShardLoadCounters>,
+    ) -> Self {
         Self {
             shard,
             state: ShardState::Starting,
             state_atomic,
+            load,
             engine: Engine::new(plan),
             fence: None,
             last_seq: None,
@@ -454,6 +533,7 @@ impl ShardCell {
 struct Inner {
     shards: BTreeMap<ShardId, Arc<Mutex<ShardCell>>>,
     states: BTreeMap<ShardId, Arc<AtomicU8>>,
+    loads: BTreeMap<ShardId, Arc<ShardLoadCounters>>,
     ring: Option<RingDocument>,
     last_ring_version: Option<u64>,
 }
@@ -640,6 +720,51 @@ where
         self.inner().last_ring_version
     }
 
+    /// Per-shard append counters for shards this node is currently serving.
+    ///
+    /// This is a cheap synchronous read over atomics; it never awaits an
+    /// in-flight append and never serializes engine state. `state_bytes` is the
+    /// last cached estimate (zero until [`ShardManager::refresh_state_bytes`]
+    /// has run). Counters are monotonic for this manager incarnation and reset
+    /// when a new [`ShardManager`] is created after a node restart.
+    #[must_use]
+    pub fn load_snapshot(&self) -> BTreeMap<ShardId, ShardLoadSample> {
+        let inner = self.inner();
+        let mut samples = BTreeMap::new();
+        for (shard, counters) in &inner.loads {
+            let serving = inner.states.get(shard).is_some_and(|state| {
+                ShardState::from_u8(state.load(Ordering::SeqCst)) == ShardState::Serving
+            });
+            if serving {
+                samples.insert(*shard, counters.sample());
+            }
+        }
+        samples
+    }
+
+    /// Refreshes the cached `state_bytes` estimate for every serving shard.
+    ///
+    /// This takes each shard's engine lock once and encodes its canonical state.
+    /// It is intended for the load reporter's ten-second cadence, not for the
+    /// append path; failures to acquire a lock cannot occur here because the
+    /// cell map holds strong references.
+    pub async fn refresh_state_bytes(&self) {
+        let cells: Vec<(ShardId, Arc<Mutex<ShardCell>>)> = self
+            .inner()
+            .shards
+            .iter()
+            .map(|(shard, cell)| (*shard, Arc::clone(cell)))
+            .collect();
+        for (_shard, cell) in cells {
+            let guard = cell.lock().await;
+            if guard.state != ShardState::Serving {
+                continue;
+            }
+            let bytes = guard.engine.snapshot_state().len() as u64;
+            guard.load.state_bytes.store(bytes, Ordering::Relaxed);
+        }
+    }
+
     /// Detailed status for one shard.
     pub async fn status(&self, shard: ShardId) -> Option<ShardStatus> {
         let cell = self.cell_handle(shard)?;
@@ -721,10 +846,17 @@ where
             }
 
             let state_atomic = Arc::new(AtomicU8::new(ShardState::Starting as u8));
+            let load = self
+                .inner()
+                .loads
+                .entry(shard)
+                .or_insert_with(|| Arc::new(ShardLoadCounters::default()))
+                .clone();
             let cell = Arc::new(Mutex::new(ShardCell::new(
                 shard,
                 self.compiled_plan.clone(),
                 Arc::clone(&state_atomic),
+                load,
             )));
             {
                 let mut inner = self.inner();
@@ -815,7 +947,9 @@ where
                 .await
             {
                 Ok(manifest) => {
+                    let state_bytes = engine.snapshot_state().len() as u64;
                     cell.engine = engine;
+                    cell.load.state_bytes.store(state_bytes, Ordering::Relaxed);
                     cell.fence = Some(manifest.fence());
                     cell.last_seq = Some(0);
                     cell.last_snapshot_mono = self.clock.monotonic_millis();
@@ -1171,6 +1305,10 @@ where
             .iter()
             .map(|record| encoded_len(record).unwrap_or(record.payload.len()) as u64)
             .fold(0u64, u64::saturating_add);
+        let payload_bytes: u64 = records
+            .iter()
+            .map(|record| record.payload.len() as u64)
+            .fold(0u64, u64::saturating_add);
 
         let append_outcome = {
             let mut wal = self.wal.lock().await;
@@ -1224,6 +1362,14 @@ where
         guard.last_seq = append_outcome.range.map(|range| range.last);
         guard.bytes_since_snapshot = guard.bytes_since_snapshot.saturating_add(bytes);
         guard.changed_since_snapshot = true;
+        guard
+            .load
+            .events_appended
+            .fetch_add(events.len() as u64, Ordering::Relaxed);
+        guard
+            .load
+            .bytes_appended
+            .fetch_add(payload_bytes, Ordering::Relaxed);
         Ok(AppendAck::accepted(events.len()))
     }
 

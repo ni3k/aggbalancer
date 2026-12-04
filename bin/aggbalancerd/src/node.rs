@@ -7,9 +7,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use aggbalancer_balancer::LoadStore;
 use aggbalancer_coord::{
-    Controller, HEARTBEAT_INTERVAL_MS, Lease, LeaseStore, NoopBalancer, RingStore, RingWatcher,
-    lease_key,
+    Controller, HEARTBEAT_INTERVAL_MS, Lease, LeaseStore, RingStore, RingWatcher, lease_key,
 };
 use aggbalancer_core::{
     Clock, Incarnation, Member, MemberState, NodeId, ObjectStore, RingDocument, SystemClock,
@@ -22,8 +22,10 @@ use aggbalancer_shard::{ShardManager, ShardManagerConfig, ShardState};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use crate::balancer::{BalancerAdapter, BalancerMetrics};
 use crate::config::{Config, StoreSpec};
 use crate::error::DaemonError;
+use crate::load::{LOAD_REPORT_INTERVAL_MS, LoadReporter};
 use crate::store::SharedStore;
 
 /// Default tumbling window of the demo plan.
@@ -102,6 +104,7 @@ pub struct RunningNode {
     ring: SharedRing,
     manager: Arc<ShardManager<SharedStore>>,
     metrics: Metrics,
+    balancer_metrics: BalancerMetrics,
     leases: LeaseStore,
     clock: Arc<dyn Clock>,
     incarnation: Incarnation,
@@ -135,6 +138,8 @@ impl RunningNode {
         // Register metrics before anything can fail after the lease is created.
         let metrics =
             Metrics::try_new().map_err(|error| DaemonError::Metrics(error.to_string()))?;
+        let balancer_metrics =
+            BalancerMetrics::try_new().map_err(|error| DaemonError::Metrics(error.to_string()))?;
 
         std::fs::create_dir_all(&config.wal_dir)?;
         let plan = default_plan(&config.stream, &config.view)?;
@@ -160,27 +165,45 @@ impl RunningNode {
         let ring_view = SharedRing::new(ring);
 
         let (shutdown_tx, _) = watch::channel(false);
-        let mut tasks = Vec::new();
-        tasks.push(spawn_lease_loop(
-            shutdown_tx.subscribe(),
-            leases.clone(),
-            config.node_id.clone(),
-            config.bind.to_string(),
-            incarnation,
-        ));
-        tasks.push(spawn_ring_loop(
-            shutdown_tx.subscribe(),
-            store.clone(),
-            Arc::clone(&manager),
-            ring_view.clone(),
-        ));
-        tasks.push(spawn_lifecycle_loop(
-            shutdown_tx.subscribe(),
-            Arc::clone(&manager),
-            metrics.clone(),
-            clock.clone(),
-        ));
+        let mut tasks = vec![
+            spawn_lease_loop(
+                shutdown_tx.subscribe(),
+                leases.clone(),
+                config.node_id.clone(),
+                config.bind.to_string(),
+                incarnation,
+            ),
+            spawn_ring_loop(
+                shutdown_tx.subscribe(),
+                store.clone(),
+                Arc::clone(&manager),
+                ring_view.clone(),
+            ),
+            spawn_lifecycle_loop(
+                shutdown_tx.subscribe(),
+                Arc::clone(&manager),
+                metrics.clone(),
+                clock.clone(),
+            ),
+            spawn_load_loop(
+                shutdown_tx.subscribe(),
+                Arc::clone(&manager),
+                LoadReporter::new(
+                    config.node_id.clone(),
+                    incarnation,
+                    LoadStore::new(store.arc()),
+                    LOAD_REPORT_INTERVAL_MS,
+                ),
+                clock.clone(),
+            ),
+        ];
         if config.controller {
+            let hook = BalancerAdapter::new(
+                store.arc(),
+                clock.clone(),
+                metrics.clone(),
+                balancer_metrics.clone(),
+            )?;
             tasks.push(spawn_controller_loop(
                 shutdown_tx.subscribe(),
                 store.clone(),
@@ -188,6 +211,7 @@ impl RunningNode {
                 config.node_id.clone(),
                 config.bind.to_string(),
                 incarnation,
+                hook,
             ));
         }
 
@@ -197,6 +221,7 @@ impl RunningNode {
             ring: ring_view,
             manager,
             metrics,
+            balancer_metrics,
             leases,
             clock,
             incarnation,
@@ -236,6 +261,11 @@ impl RunningNode {
         &self.metrics
     }
 
+    /// Balancer move counters appended to `GET /metrics`.
+    pub fn balancer_metrics(&self) -> &BalancerMetrics {
+        &self.balancer_metrics
+    }
+
     /// Lease store (useful for tests and diagnostics).
     pub fn leases(&self) -> &LeaseStore {
         &self.leases
@@ -259,6 +289,7 @@ impl RunningNode {
             self.ring.clone(),
             Arc::clone(&self.manager),
             self.metrics.clone(),
+            self.balancer_metrics.clone(),
         ))
     }
 
@@ -479,6 +510,34 @@ fn spawn_lifecycle_loop(
     })
 }
 
+fn spawn_load_loop(
+    mut shutdown: watch::Receiver<bool>,
+    manager: Arc<ShardManager<SharedStore>>,
+    mut reporter: LoadReporter,
+    clock: Arc<dyn Clock>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_millis(LOAD_REPORT_INTERVAL_MS));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticker.tick().await;
+        loop {
+            tokio::select! {
+                _ = ticker.tick() => {
+                    match reporter.report(&manager, clock.monotonic_millis()).await {
+                        Ok(report) => tracing::debug!(
+                            shards = report.shards.len(),
+                            window_ms = report.window_ms,
+                            "load report written"
+                        ),
+                        Err(error) => tracing::warn!(%error, "load report failed"),
+                    }
+                }
+                _ = shutdown.changed() => break,
+            }
+        }
+    })
+}
+
 fn spawn_controller_loop(
     mut shutdown: watch::Receiver<bool>,
     store: SharedStore,
@@ -486,10 +545,11 @@ fn spawn_controller_loop(
     node: NodeId,
     address: String,
     incarnation: Incarnation,
+    hook: BalancerAdapter,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut controller =
-            Controller::with_hook(store.arc(), clock, node, address, incarnation, NoopBalancer);
+            Controller::with_hook(store.arc(), clock, node, address, incarnation, hook);
         let mut ticker = tokio::time::interval(Duration::from_millis(CONTROLLER_INTERVAL_MS));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticker.tick().await;

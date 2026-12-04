@@ -1,6 +1,6 @@
 //! `aggbalancerd` runs one cluster node.
 //!
-//! The daemon is deliberately thin: configuration, store/ring bootstrap, four
+//! The daemon is deliberately thin: configuration, store/ring bootstrap,
 //! background loops and an HTTP router. The deterministic behaviour lives in
 //! `aggbalancer-shard`, `aggbalancer-coord`, `aggbalancer-plan` and
 //! `aggbalancer-ingest`.
@@ -17,19 +17,23 @@
 
 #![forbid(unsafe_code)]
 
+mod balancer;
 mod config;
 mod error;
 mod http;
+mod load;
 mod node;
 mod store;
 
 use tokio::net::TcpListener;
 
+pub use balancer::{BalancerAdapter, BalancerMetrics};
 pub use config::{
     Config, ConfigError, DEFAULT_BIND, DEFAULT_SHARD_COUNT, DEFAULT_STORE, DEFAULT_STREAM,
     DEFAULT_TENANT, DEFAULT_VIEW, DEFAULT_WAL_DIR, StoreSpec,
 };
 pub use error::DaemonError;
+pub use load::{LOAD_REPORT_INTERVAL_MS, LoadReporter, build_load_report};
 pub use node::{
     CONTROLLER_INTERVAL_MS, DEMO_WINDOW_MS, LIFECYCLE_TICK_MS, RING_POLL_INTERVAL_MS, RunningNode,
     default_plan, open_store,

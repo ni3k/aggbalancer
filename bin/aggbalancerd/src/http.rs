@@ -12,13 +12,14 @@ use aggbalancer_metrics::Metrics;
 use aggbalancer_plan::Value as PlanValue;
 use aggbalancer_shard::{QueryError, ShardError, ShardManager};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value as JsonValue, json};
 
+use crate::balancer::BalancerMetrics;
 use crate::store::SharedStore;
 
 /// State shared by the query handler and the ingest sink.
@@ -29,6 +30,7 @@ pub(crate) struct HttpState {
     ring: SharedRing,
     manager: Arc<ShardManager<SharedStore>>,
     metrics: Metrics,
+    balancer_metrics: BalancerMetrics,
 }
 
 impl HttpState {
@@ -38,6 +40,7 @@ impl HttpState {
         ring: SharedRing,
         manager: Arc<ShardManager<SharedStore>>,
         metrics: Metrics,
+        balancer_metrics: BalancerMetrics,
     ) -> Self {
         Self {
             node,
@@ -45,6 +48,7 @@ impl HttpState {
             ring,
             manager,
             metrics,
+            balancer_metrics,
         }
     }
 }
@@ -59,16 +63,24 @@ pub(crate) fn router(state: HttpState) -> Router {
     ));
 
     let ingest = aggbalancer_ingest::router(ingestor);
-    let metrics = aggbalancer_metrics::router(state.metrics.clone());
-    let query = Router::new()
+    let local = Router::new()
+        .route("/metrics", get(metrics_handler))
         .route("/query/{view}", get(query_handler))
         .with_state(state);
 
     Router::new()
         .merge(ingest)
-        .merge(metrics)
-        .merge(query)
+        .merge(local)
         .route("/healthz", get(healthz))
+}
+
+async fn metrics_handler(State(state): State<HttpState>) -> impl IntoResponse {
+    let mut text = state.metrics.render();
+    text.push_str(&state.balancer_metrics.render());
+    (
+        [(header::CONTENT_TYPE, aggbalancer_metrics::CONTENT_TYPE)],
+        text,
+    )
 }
 
 async fn healthz() -> impl IntoResponse {

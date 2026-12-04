@@ -32,6 +32,10 @@ pub enum DaemonError {
     #[error("plan: {0}")]
     Plan(#[from] PlanError),
 
+    /// Load reports or the balancer failed.
+    #[error("balancer: {0}")]
+    Balancer(#[from] aggbalancer_balancer::BalancerError),
+
     /// Metrics could not be registered.
     #[error("metrics: {0}")]
     Metrics(String),
