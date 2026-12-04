@@ -1,0 +1,23 @@
+# Prometheus scrape configuration for a single aggbalancer daemon.
+#
+# The daemon runs on the Docker host by default, so Prometheus scrapes it
+# through host.docker.internal (mapped by extra_hosts in docker-compose.yml).
+#
+# To scrape a daemon that runs as another Compose service instead, replace the
+# target below with that service name (for example "aggbalancerd:8080") and
+# keep the instance label or remove it to use the host:port pair.
+
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: aggbalancer
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+      - targets:
+          - host.docker.internal:8080
+        labels:
+          instance: aggbalancer

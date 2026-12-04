@@ -1,0 +1,14 @@
+apiVersion: 1
+
+providers:
+  - name: aggbalancer
+    orgId: 1
+    folder: aggbalancer
+    folderUid: aggbalancer
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

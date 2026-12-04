@@ -1,0 +1,72 @@
+# Local Prometheus + Grafana stack for aggbalancer.
+#
+# The daemon is expected to run on the host (default HTTP bind is
+# 127.0.0.1:8080, so start it with --bind 0.0.0.0:8080 when using this stack),
+# and Prometheus reaches it through host.docker.internal. On Linux the
+# extra_hosts mapping below makes that name resolve to the host gateway.
+#
+# Usage:
+#   cd ops/observability
+#   docker compose up -d
+#   docker compose down          # keep volumes
+#   docker compose down -v       # delete Prometheus/Grafana data
+#
+# Grafana admin credentials default to admin/admin. Override them with
+# GRAFANA_ADMIN_USER / GRAFANA_ADMIN_PASSWORD or a local .env file.
+#
+# The project name is explicit so this stack does not adopt or recreate
+# containers from another Compose project that happens to live in a directory
+# named "observability".
+
+name: aggbalancer-observability
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.53.2
+    container_name: aggbalancer-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - observability
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: aggbalancer-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/aggbalancer.json
+    ports:
+      - "3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - observability
+
+networks:
+  observability:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
