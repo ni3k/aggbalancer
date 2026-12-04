@@ -1,6 +1,40 @@
-[package]
-name = "aggbalancer"
+[workspace]
+resolver = "3"
+members = ["crates/*", "bin/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/ni3k/aggbalancer"
 
-[dependencies]
+[workspace.dependencies]
+aggbalancer-core = { path = "crates/core" }
+aggbalancer-placement = { path = "crates/placement" }
+aggbalancer-rules = { path = "crates/rules" }
+aggbalancer-objstore = { path = "crates/objstore" }
+aggbalancer-coord = { path = "crates/coord" }
+aggbalancer-wal = { path = "crates/wal" }
+aggbalancer-snapshot = { path = "crates/snapshot" }
+aggbalancer-shard = { path = "crates/shard" }
+aggbalancer-plan = { path = "crates/plan" }
+aggbalancer-sql = { path = "crates/sql" }
+aggbalancer-ingest = { path = "crates/ingest" }
+aggbalancer-balancer = { path = "crates/balancer" }
+aggbalancer-sim = { path = "crates/sim" }
+
+async-trait = "0.1"
+bytes = "1"
+crc32fast = "1"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+zstd = "0.13"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
