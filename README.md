@@ -25,8 +25,8 @@ is the dependency order from the architecture doc.
 | 9 | Shard manifest and fencing | planned | [#9](https://github.com/ni3k/aggbalancer/issues/9) |
 | 10 | Snapshots and recovery | planned | [#10](https://github.com/ni3k/aggbalancer/issues/10) |
 | 11 | Compaction and garbage collection | planned | [#11](https://github.com/ni3k/aggbalancer/issues/11) |
-| 12 | Plan and execution engine | 🚧 in progress | [#12](https://github.com/ni3k/aggbalancer/issues/12) |
-| 13 | SQL front-end | planned | [#13](https://github.com/ni3k/aggbalancer/issues/13) |
+| 12 | Plan and execution engine | ✅ done | [#12](https://github.com/ni3k/aggbalancer/issues/12) |
+| 13 | SQL front-end | 🚧 in progress | [#13](https://github.com/ni3k/aggbalancer/issues/13) |
 | 14 | Results sink and query API | planned | [#14](https://github.com/ni3k/aggbalancer/issues/14) |
 | 15 | HTTP ingest and forwarding | planned | [#15](https://github.com/ni3k/aggbalancer/issues/15) |
 | 16 | Shard lifecycle | planned | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
