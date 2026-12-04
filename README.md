@@ -26,13 +26,13 @@ is the dependency order from the architecture doc.
 | 10 | Snapshots and recovery | planned | [#10](https://github.com/ni3k/aggbalancer/issues/10) |
 | 11 | Compaction and garbage collection | planned | [#11](https://github.com/ni3k/aggbalancer/issues/11) |
 | 12 | Plan and execution engine | ✅ done | [#12](https://github.com/ni3k/aggbalancer/issues/12) |
-| 13 | SQL front-end | 🚧 in progress | [#13](https://github.com/ni3k/aggbalancer/issues/13) |
+| 13 | SQL front-end | ✅ done | [#13](https://github.com/ni3k/aggbalancer/issues/13) |
 | 14 | Results sink and query API | 🚧 in progress | [#14](https://github.com/ni3k/aggbalancer/issues/14) |
 | 15 | HTTP ingest and forwarding | planned | [#15](https://github.com/ni3k/aggbalancer/issues/15) |
 | 16 | Shard lifecycle | planned | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
 | 17 | Load reports and balancer | planned | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
 | 18 | CLI | planned | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
-| 19 | Simulation harness | planned | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
+| 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | planned | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
 
 After #1, tracks 2, 4, 7 and 12 can proceed in parallel. #16 is the integration
