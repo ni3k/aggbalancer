@@ -9,8 +9,8 @@ first; it is the source of truth for scope, data flow and failure behaviour.
 
 ## Status
 
-v0 is complete. All 22 issues are closed; the table is the dependency order from
-the architecture doc.
+v0 and v0.1 are complete; all tracked issues are closed. The first table is the
+original dependency order from the architecture doc.
 
 | # | Area | Status | Issue |
 |---|------|--------|-------|
@@ -39,6 +39,14 @@ the architecture doc.
 
 Issues #1-#20 are the original plan; #21 and #22 cover daemon wiring and the
 end-to-end load-report/balancer path that the plan left implicit.
+
+### v0.1 additions
+
+| # | Area | Status | Issue |
+|---|------|--------|-------|
+| 23 | Grafana dashboard + ingest metrics | ✅ done | [#23](https://github.com/ni3k/aggbalancer/issues/23) |
+| 24 | Like/unlike example app + e2e tests | ✅ done | [#24](https://github.com/ni3k/aggbalancer/issues/24) |
+| 25 | Criterion benchmark suite | ✅ done | [#25](https://github.com/ni3k/aggbalancer/issues/25) |
 
 ## Repository layout
 
@@ -132,6 +140,9 @@ cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p aggbalancer-bench -- --smoke
+
+# statistical benchmarks (Criterion)
+cargo bench -p aggbalancer-bench -- --sample-size 10 --measurement-time 1 --warm-up-time 0.2
 ```
 
 CI is defined in [`docs/ci.yml`](docs/ci.yml). It lives outside
