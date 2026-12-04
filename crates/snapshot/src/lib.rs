@@ -16,6 +16,9 @@
 //!   owner's WAL, and replays only the shard's records after `covered_seq`
 //!   under a bounded replay budget. [`recover_into`] is the convenience form
 //!   that applies the snapshot and records to an engine.
+//! * [`Gc`] performs bounded compaction: covered WAL objects, fenced-incarnation
+//!   orphans and unreferenced snapshot blobs are removed; [`SnapshotForcer`]
+//!   lets the shard lifecycle force an idle shard's snapshot so GC can finish.
 //!
 //! # Format note
 //!
@@ -42,6 +45,7 @@
 mod commit;
 pub mod container;
 mod error;
+mod gc;
 mod policy;
 mod recovery;
 mod store;
@@ -52,6 +56,10 @@ pub use container::{
     blob_key, parse_blob_key,
 };
 pub use error::{BudgetKind, SnapshotError};
+pub use gc::{
+    DEFAULT_MAX_OBJECTS, Gc, GcConfig, GcReport, GcSkip, GcSkipReason, SHARDS_PREFIX,
+    SnapshotForcer, WAL_PREFIX,
+};
 pub use policy::{DEFAULT_MAX_INTERVAL_MS, DEFAULT_MAX_LOG_BYTES, SnapshotPolicy};
 pub use recovery::{
     DEFAULT_MAX_REPLAYED_BYTES, DEFAULT_MAX_REPLAYED_RECORDS, Recovery, RecoveryConfig,
