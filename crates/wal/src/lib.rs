@@ -1,11 +1,15 @@
-//! Local write-ahead log for aggbalancer (issue #7).
+//! Write-ahead log for aggbalancer (issues #7 and #8).
 //!
-//! This crate implements only the **local** WAL. The uploaded WAL object format
-//! and uploader are issue #8 and deliberately live elsewhere.
+//! The crate has three layers, all following `docs/formats/wal.md`:
 //!
-//! The record encoding and local file layout follow `docs/formats/wal.md`.
-//! See [`LocalWal`] for file layout, sequence allocation, group commit and the
-//! torn-tail rules, and [`WalConfig`] for size limits.
+//! * [`LocalWal`] — the append-only local file. See its documentation for
+//!   sequence allocation, group commit and torn-tail rules, and [`WalConfig`]
+//!   for size limits.
+//! * [`Uploader`] — buffers records and uploads immutable objects keyed by
+//!   `wal/<node>/<incarnation>/<seq:020>`. See [`UploaderConfig`] and
+//!   [`AckMode`] for flushing, acknowledgement and backpressure.
+//! * [`WalObjectReader`] — reads the trailer and footer of an uploaded object,
+//!   then range-reads only the blocks for a requested shard.
 //!
 //! ```no_run
 //! use aggbalancer_core::AckMode;
@@ -25,12 +29,22 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! # Format note
+//!
+//! `docs/formats/wal.md` calls footer entries "32 bytes" but lists fields that
+//! occupy 36. This implementation follows the field list; see
+//! [`FOOTER_ENTRY_LEN`].
 
 #![forbid(unsafe_code)]
 
 pub mod codec;
 mod error;
 mod local;
+pub mod object;
+mod reader;
+mod store;
+mod upload;
 
 pub use codec::{
     FIXED_BODY_LEN, FLAG_EVENT_ID, MAX_EVENT_ID_LEN, MAX_PAYLOAD_LEN, decode_record, encode_record,
@@ -40,6 +54,18 @@ pub use error::WalError;
 pub use local::{
     AppendOutcome, FRAME_PREFIX_LEN, HEADER_FLAGS, HEADER_LEN, HEADER_MAGIC, HEADER_RESERVED,
     HEADER_VERSION, LocalWal, RecordIter, SeqRange, WalConfig,
+};
+pub use object::{
+    BLOCK_PREFIX_LEN, COMPRESSION_LEVEL, DEFAULT_FLUSH_INTERVAL_MS, DEFAULT_MAX_BUFFERED_BYTES,
+    DEFAULT_MAX_OBJECT_BYTES, DEFAULT_TARGET_BLOCK_BYTES, FOOTER_ENTRY_LEN, FOOTER_SUFFIX_LEN,
+    FooterEntry, OBJECT_FLAGS, OBJECT_HEADER_LEN, OBJECT_MAGIC, OBJECT_TRAILER_LEN, OBJECT_VERSION,
+    encode_object, first_seq, object_key,
+};
+pub use reader::WalObjectReader;
+pub use store::ObjectStoreSource;
+pub use upload::{
+    FlushOutcome, SubmitOutcome, UploadedObject, Uploader, UploaderConfig, WalUploader,
+    WalUploaderConfig,
 };
 
 /// One event record stored in the WAL.

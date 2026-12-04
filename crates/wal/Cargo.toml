@@ -9,3 +9,9 @@ repository.workspace = true
 aggbalancer-core = { path = "../core" }
 crc32c = "0.6"
 thiserror = "2"
+zstd = "0.13"
+
+[dev-dependencies]
+aggbalancer-objstore = { path = "../objstore" }
+async-trait = "0.1"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

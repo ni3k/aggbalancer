@@ -66,7 +66,7 @@ Block * N
   [block_len] zstd(payload)
 
 Footer
-  entry * N (each 32 bytes)
+  entry * N (each 36 bytes)
     [u64] block_offset
     [u32] compressed_len
     [u32] shard
