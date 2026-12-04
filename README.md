@@ -18,8 +18,8 @@ is the dependency order from the architecture doc.
 | 2 | Placement function | ✅ done | [#2](https://github.com/ni3k/aggbalancer/issues/2) |
 | 3 | Rules | ✅ done | [#3](https://github.com/ni3k/aggbalancer/issues/3) |
 | 4 | Object store adapters | 🚧 in progress | [#4](https://github.com/ni3k/aggbalancer/issues/4) |
-| 5 | Leases and ring document | 🚧 in progress | [#5](https://github.com/ni3k/aggbalancer/issues/5) |
-| 6 | Controller | planned | [#6](https://github.com/ni3k/aggbalancer/issues/6) |
+| 5 | Leases and ring document | ✅ done | [#5](https://github.com/ni3k/aggbalancer/issues/5) |
+| 6 | Controller | 🚧 in progress | [#6](https://github.com/ni3k/aggbalancer/issues/6) |
 | 7 | Local WAL | ✅ done | [#7](https://github.com/ni3k/aggbalancer/issues/7) |
 | 8 | WAL object format and uploader | 🚧 in progress | [#8](https://github.com/ni3k/aggbalancer/issues/8) |
 | 9 | Shard manifest and fencing | planned | [#9](https://github.com/ni3k/aggbalancer/issues/9) |
@@ -31,7 +31,7 @@ is the dependency order from the architecture doc.
 | 15 | HTTP ingest and forwarding | planned | [#15](https://github.com/ni3k/aggbalancer/issues/15) |
 | 16 | Shard lifecycle | planned | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
 | 17 | Load reports and balancer | planned | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
-| 18 | CLI | planned | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
+| 18 | CLI | 🚧 in progress | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
 | 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | planned | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
 
