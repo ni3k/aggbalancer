@@ -29,11 +29,12 @@ is the dependency order from the architecture doc.
 | 13 | SQL front-end | ✅ done | [#13](https://github.com/ni3k/aggbalancer/issues/13) |
 | 14 | Results sink and query API | ✅ done | [#14](https://github.com/ni3k/aggbalancer/issues/14) |
 | 15 | HTTP ingest and forwarding | ✅ done | [#15](https://github.com/ni3k/aggbalancer/issues/15) |
-| 16 | Shard lifecycle | 🚧 in progress | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
-| 17 | Load reports and balancer | planned | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
+| 16 | Shard lifecycle | ✅ done | [#16](https://github.com/ni3k/aggbalancer/issues/16) |
+| 17 | Load reports and balancer | 🚧 in progress | [#17](https://github.com/ni3k/aggbalancer/issues/17) |
 | 18 | CLI | ✅ done | [#18](https://github.com/ni3k/aggbalancer/issues/18) |
 | 19 | Simulation harness | 🚧 in progress | [#19](https://github.com/ni3k/aggbalancer/issues/19) |
 | 20 | Benchmarks and metrics endpoint | ✅ done | [#20](https://github.com/ni3k/aggbalancer/issues/20) |
+| 21 | Node daemon wiring | 🚧 in progress | [#21](https://github.com/ni3k/aggbalancer/issues/21) |
 
 After #1, tracks 2, 4, 7 and 12 can proceed in parallel. #16 is the integration
 point where the storage, compute and control tracks meet.
