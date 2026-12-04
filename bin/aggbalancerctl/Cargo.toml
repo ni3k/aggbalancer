@@ -4,3 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
+[dependencies]
+aggbalancer-core = { path = "../../crates/core" }
+aggbalancer-coord = { path = "../../crates/coord" }
+aggbalancer-rules = { path = "../../crates/rules" }
+aggbalancer-placement = { path = "../../crates/placement" }
+aggbalancer-objstore = { path = "../../crates/objstore" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+tokio = { version = "1", features = ["full"] }
+thiserror = "2"
