@@ -7,3 +7,19 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+aggbalancer-placement = { path = "../placement" }
+aggbalancer-rules = { path = "../rules" }
+aggbalancer-wal = { path = "../wal" }
+aggbalancer-plan = { path = "../plan" }
+async-trait = "0.1"
+axum = "0.8"
+chrono = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

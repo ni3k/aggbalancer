@@ -126,6 +126,15 @@ name = "aggbalancer-snapshot"
 version = "0.1.0"
 dependencies = [
  "aggbalancer-core",
+ "aggbalancer-objstore",
+ "aggbalancer-plan",
+ "aggbalancer-shard",
+ "aggbalancer-wal",
+ "async-trait",
+ "crc32c",
+ "thiserror",
+ "tokio",
+ "zstd",
 ]
 
 [[package]]
