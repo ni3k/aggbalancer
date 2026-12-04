@@ -4,3 +4,34 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "aggbalancer cluster node: shard lifecycle, ingest, query and coordination wiring"
+
+[features]
+default = []
+# Compiles the real S3/MinIO adapter. The default build keeps the daemon small
+# and treats `--store s3:...` as a documented runtime stub.
+s3 = ["aggbalancer-objstore/s3"]
+
+[dependencies]
+aggbalancer-core = { path = "../../crates/core" }
+aggbalancer-objstore = { path = "../../crates/objstore" }
+aggbalancer-coord = { path = "../../crates/coord" }
+aggbalancer-shard = { path = "../../crates/shard" }
+aggbalancer-ingest = { path = "../../crates/ingest" }
+aggbalancer-metrics = { path = "../../crates/metrics" }
+aggbalancer-placement = { path = "../../crates/placement" }
+aggbalancer-plan = { path = "../../crates/plan" }
+async-trait = "0.1"
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
