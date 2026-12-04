@@ -98,6 +98,7 @@ name = "aggbalancer-sql"
 version = "0.1.0"
 dependencies = [
  "aggbalancer-core",
+ "aggbalancer-plan",
 ]
 
 [[package]]
