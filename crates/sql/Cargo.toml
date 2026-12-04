@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Hand-written SQL lexer, parser and plan compiler for the v0 SQL subset"
 
 [dependencies]
-aggbalancer-core = { path = "../core" }
+aggbalancer-plan = { path = "../plan" }
