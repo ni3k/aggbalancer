@@ -63,9 +63,15 @@ crates/
 bin/
   aggbalancerd/    node daemon
   aggbalancerctl/  operator CLI
+examples/
+  likes/           like/unlike demo service with e2e scenarios
+ops/
+  observability/   docker-compose Prometheus + Grafana stack
 docs/
   architecture.md
   bucket-layout.md
+  observability.md
+  benchmarks.md
   formats/
 ```
 
@@ -86,6 +92,35 @@ curl http://127.0.0.1:8080/metrics
 
 The daemon runs a minimal 60-second `count(*)` plan; the SQL front-end and plan
 builder are available as libraries for a richer configuration.
+
+## Example: likes
+
+A runnable like/unlike service that compiles a SQL view, writes through the
+shard runtime and answers windowed questions:
+
+```sh
+cargo run -p aggbalancer-example-likes -- --bind 127.0.0.1:8090
+
+curl -X POST http://127.0.0.1:8090/likes \
+  -H 'content-type: application/json' \
+  -d '{"id":"e1","user_id":"alice","post_id":"p1","action":"like","ts":1700000000000}'
+
+curl 'http://127.0.0.1:8090/users/alice/likes?minutes=25'
+```
+
+See [`examples/likes/README.md`](examples/likes/README.md).
+
+## Observability
+
+Prometheus + Grafana are provisioned from `ops/observability/`:
+
+```sh
+cargo run -p aggbalancerd -- --bind 0.0.0.0:8080
+cd ops/observability && docker compose up -d
+# Grafana http://localhost:3000 (admin/admin), dashboard "aggbalancer"
+```
+
+See [`docs/observability.md`](docs/observability.md).
 
 ## Development
 
