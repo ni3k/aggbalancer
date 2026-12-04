@@ -282,8 +282,9 @@ issue #1.
 ```
 crates/
   core/       contracts: ids, clock, ring document, rules, object store
+  manifest/   shard manifests, epochs, seals and writer fencing
   placement/  rules/  objstore/  coord/  wal/  snapshot/  shard/
-  plan/  sql/  ingest/  balancer/  sim/
+  plan/  sql/  ingest/  balancer/  metrics/  sim/  bench/
 bin/
   aggbalancerd/  aggbalancerctl/
 ```
