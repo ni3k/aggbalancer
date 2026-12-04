@@ -4,6 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Coordinator primitives: node/controller leases, staleness, ring CAS and watch"
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync"] }
+
+[dev-dependencies]
+aggbalancer-objstore = { path = "../objstore" }
+tokio = { version = "1", features = ["full"] }

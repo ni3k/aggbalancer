@@ -18,6 +18,7 @@ epoch.
     {"match": {"tenant": "globex"}, "autobalance": false}
   ],
   "overrides": {"17": "n8", "900": "n9"},
+  "shard_pins": {"17": ["n7", "n8", "n9"]},
   "balancer": {
     "max_moves_per_minute": 8,
     "shard_cooldown_secs": 600,
@@ -34,6 +35,10 @@ epoch.
   receives none) or `dead` (serves nothing).
 - `overrides` maps a shard to a node. An override is a *hint*: placement uses it
   only if the target is active and allowed by the rules.
+- `shard_pins` is the materialized form of tenant pins. Placement sees shard ids,
+  not tenants, so the coordinator resolves `pin` rules to the shards the tenant
+  owns and records the allowed node set here. A shard listed here may only be
+  placed on those nodes.
 - Exactly one action field per rule. Validation lives in `aggbalancer-rules`.
 - `reserve.from` / `reserve.until` are RFC 3339 timestamps.
 
@@ -41,9 +46,12 @@ epoch.
 
 1. Conditional GET `cluster/ring`, keeping the etag and body.
 2. Compute the new document from the old one; `version' = version + 1`.
-3. `put_if_match("cluster/ring", body', etag)`.
-4. On success, put `cluster/ring-history/<version>` with the old body.
-5. On precondition failure, re-read and retry from step 1.
+3. Put `cluster/ring-history/<version>` with the old body using `put_if_absent`.
+   An existing history object is fine: every old version is recorded exactly once.
+4. `put_if_match("cluster/ring", body', etag)`.
+5. On precondition failure, re-read and retry from step 1. History may be written
+   early by a loser; that is harmless because it only records the already-committed
+   old version.
 
 Operators and the balancer use the same path. The per-minute move cap and the
 per-shard cooldown are enforced by the balancer before it builds the new document,
