@@ -7,3 +7,12 @@ repository.workspace = true
 
 [dependencies]
 aggbalancer-core = { path = "../core" }
+aggbalancer-objstore = { path = "../objstore" }
+aggbalancer-placement = { path = "../placement" }
+aggbalancer-plan = { path = "../plan" }
+rand = "0.9"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
