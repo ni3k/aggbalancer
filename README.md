@@ -108,6 +108,36 @@ nodes. Frozen and pinned shards are skipped, and moves are limited by a
 per-minute cap, a per-shard cooldown and a minimum improvement margin so shards
 do not bounce. Decisions are applied as ordinary ring compare-and-swaps.
 
+### Joining and leaving
+
+Nodes never add themselves to the ring. A new node starts, publishes its lease,
+and an operator (or an autoscaler calling the CLI) explicitly registers it:
+
+```sh
+# on the new VM: same object store, unique node id, routable advertised address
+aggbalancerd --store local:/shared/data --node-id n2 --bind 10.0.0.12:8080
+
+# once its lease is live
+aggbalancerctl --store local:/shared/data node add n2 10.0.0.12:8080 --weight 1.0
+```
+
+`node add` requires a live lease by default and refuses a stale one; `--force`
+exists only for controlled pre-registration. Adding the member changes the ring,
+every node recomputes placement, and roughly `1/(n+1)` of shards move to the new
+node through the normal snapshot-and-handover path. The balancer can then move
+additional hot shards after load reports arrive.
+
+To take a node out:
+
+```sh
+aggbalancerctl --store local:/shared/data node drain n2
+aggbalancerctl --store local:/shared/data node remove n2
+```
+
+`node drain` marks the member draining and waits for placement to show zero
+shards. `node remove` additionally verifies that the node owns no manifests and
+is not referenced by rules or pins before deleting it from the ring.
+
 ## SQL
 
 ```sql

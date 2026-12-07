@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 aggbalancer-core = { path = "../../crates/core" }
 aggbalancer-coord = { path = "../../crates/coord" }
+aggbalancer-manifest = { path = "../../crates/manifest" }
 aggbalancer-rules = { path = "../../crates/rules" }
 aggbalancer-placement = { path = "../../crates/placement" }
 aggbalancer-objstore = { path = "../../crates/objstore" }

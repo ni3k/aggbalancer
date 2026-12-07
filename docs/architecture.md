@@ -263,6 +263,14 @@ GROUP BY route, TUMBLE(ts, INTERVAL '1' MINUTE);
   a target utilisation, for an external autoscaler.
 - Observability: all of this is also exposed as Prometheus metrics.
 
+### Joining and leaving
+
+Nodes do not self-register. A new daemon publishes a lease; an operator or
+autoscaler then adds it to the ring with `ctl node add`, after which placement
+moves about `1/(n+1)` of the shards to it through the normal handover path.
+Removal is `ctl node drain` followed by `ctl node remove`; the remove step
+refuses while the node still owns manifests or while rules/pins reference it.
+
 ## 10. Failure behaviour
 
 | Event | What happens |

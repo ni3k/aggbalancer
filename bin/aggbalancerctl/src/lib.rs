@@ -23,6 +23,12 @@ use aggbalancer_placement::RendezvousPlacement;
 use aggbalancer_rules::RuleSet;
 use serde::{Deserialize, Serialize};
 
+mod nodes;
+pub use nodes::{
+    MAX_JOIN_LEASE_AGE_MS, NodeAddOutcome, NodeRemoveOutcome, node_add, node_add_with_options,
+    node_remove, node_remove_with_options,
+};
+
 /// Default store used when `--store` is omitted. Documented in the help text.
 pub const DEFAULT_STORE: &str = "local:./aggbalancer-data";
 
@@ -89,18 +95,35 @@ impl RunOutcome {
 }
 
 /// Parsed subcommand.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Help,
     Version,
-    RulesApply { file: PathBuf },
+    RulesApply {
+        file: PathBuf,
+    },
     RingShow,
-    ShardMove { shard: ShardId, node: NodeId },
-    NodeDrain { node: NodeId, timeout_ms: u64 },
+    ShardMove {
+        shard: ShardId,
+        node: NodeId,
+    },
+    NodeDrain {
+        node: NodeId,
+        timeout_ms: u64,
+    },
+    NodeAdd {
+        node: NodeId,
+        address: String,
+        weight: f64,
+        force: bool,
+    },
+    NodeRemove {
+        node: NodeId,
+    },
 }
 
 /// A fully parsed invocation, before opening the object store.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Invocation {
     pub store: String,
     pub init: bool,
@@ -212,23 +235,50 @@ fn parse_command(rest: &[String]) -> Result<Command, CliError> {
                 node: NodeId::from(rest[3].clone()),
             })
         }
-        "node" => {
-            if rest.get(1).map(String::as_str) != Some("drain") {
-                return Err(CliError::usage(
-                    "expected `node drain <node> [--timeout-ms N]`",
-                ));
+        "node" => match rest.get(1).map(String::as_str) {
+            Some("drain") => {
+                let Some(node) = rest.get(2) else {
+                    return Err(CliError::usage(
+                        "expected `node drain <node> [--timeout-ms N]`",
+                    ));
+                };
+                let timeout_ms = parse_timeout(&rest[3..])?;
+                Ok(Command::NodeDrain {
+                    node: NodeId::from(node.clone()),
+                    timeout_ms,
+                })
             }
-            let Some(node) = rest.get(2) else {
-                return Err(CliError::usage(
-                    "expected `node drain <node> [--timeout-ms N]`",
-                ));
-            };
-            let timeout_ms = parse_timeout(&rest[3..])?;
-            Ok(Command::NodeDrain {
-                node: NodeId::from(node.clone()),
-                timeout_ms,
-            })
-        }
+            Some("add") => {
+                let Some(node) = rest.get(2) else {
+                    return Err(CliError::usage(
+                        "expected `node add <node> <address> [--weight W] [--force]`",
+                    ));
+                };
+                let Some(address) = rest.get(3) else {
+                    return Err(CliError::usage(
+                        "expected `node add <node> <address> [--weight W] [--force]`",
+                    ));
+                };
+                let (weight, force) = parse_node_add_options(&rest[4..])?;
+                Ok(Command::NodeAdd {
+                    node: NodeId::from(node.clone()),
+                    address: address.clone(),
+                    weight,
+                    force,
+                })
+            }
+            Some("remove") => {
+                if rest.len() != 3 {
+                    return Err(CliError::usage("expected `node remove <node>`"));
+                }
+                Ok(Command::NodeRemove {
+                    node: NodeId::from(rest[2].clone()),
+                })
+            }
+            _ => Err(CliError::usage(
+                "expected `node drain|add|remove ...`; run `aggbalancerctl --help`",
+            )),
+        },
         other => Err(CliError::usage(format!("unknown command `{other}`"))),
     }
 }
@@ -262,6 +312,46 @@ fn parse_timeout_value(value: &str) -> Result<u64, CliError> {
     value
         .parse::<u64>()
         .map_err(|_| CliError::usage(format!("invalid timeout `{value}`; expected milliseconds")))
+}
+
+fn parse_node_add_options(tokens: &[String]) -> Result<(f64, bool), CliError> {
+    let mut weight = 1.0;
+    let mut force = false;
+    let mut index = 0;
+
+    while index < tokens.len() {
+        let token = &tokens[index];
+        if token == "--weight" {
+            index += 1;
+            let value = tokens
+                .get(index)
+                .ok_or_else(|| CliError::usage("--weight requires a value"))?;
+            weight = parse_weight_value(value)?;
+        } else if let Some(value) = token.strip_prefix("--weight=") {
+            weight = parse_weight_value(value)?;
+        } else if token == "--force" {
+            force = true;
+        } else {
+            return Err(CliError::usage(format!(
+                "unexpected argument `{token}` for `node add`"
+            )));
+        }
+        index += 1;
+    }
+
+    Ok((weight, force))
+}
+
+fn parse_weight_value(value: &str) -> Result<f64, CliError> {
+    let weight = value
+        .parse::<f64>()
+        .map_err(|_| CliError::usage(format!("invalid weight `{value}`; expected a number")))?;
+    if !weight.is_finite() || weight <= 0.0 {
+        return Err(CliError::usage(format!(
+            "invalid weight `{value}`; must be finite and positive"
+        )));
+    }
+    Ok(weight)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -316,6 +406,23 @@ pub async fn execute(
         Command::NodeDrain { node, timeout_ms } => {
             node_drain(store, invocation.init, node.clone(), *timeout_ms).await
         }
+        Command::NodeAdd {
+            node,
+            address,
+            weight,
+            force,
+        } => {
+            node_add(
+                store,
+                invocation.init,
+                node.clone(),
+                address.clone(),
+                *weight,
+                *force,
+            )
+            .await
+        }
+        Command::NodeRemove { node } => node_remove(store, invocation.init, node.clone()).await,
     }
 }
 
@@ -359,18 +466,24 @@ fn help_text() -> String {
          aggbalancerctl [--store <spec>] [--init] rules apply <file>\n  \
          aggbalancerctl [--store <spec>] [--init] ring show\n  \
          aggbalancerctl [--store <spec>] [--init] shard move <shard> <node>\n  \
-         aggbalancerctl [--store <spec>] [--init] node drain <node> [--timeout-ms N]\n\n\
+         aggbalancerctl [--store <spec>] [--init] node drain <node> [--timeout-ms N]\n  \
+         aggbalancerctl [--store <spec>] [--init] node add <node> <address> [--weight W] [--force]\n  \
+         aggbalancerctl [--store <spec>] [--init] node remove <node>\n\n\
          Commands:\n  \
          rules apply <file>          Replace the ring rules from a JSON or YAML file.\n  \
          ring show                   Print the ring document as stable pretty JSON.\n  \
          shard move <shard> <node>   Set a shard override to an active member.\n  \
-         node drain <node>           Mark a member draining, then wait for zero shards.\n\n\
+         node drain <node>           Mark a member draining, then wait for zero shards.\n  \
+         node add <node> <addr>      Register a running node (live lease required).\n  \
+         node remove <node>          Remove a drained/dead, unreferenced node.\n\n\
          Options:\n  \
          --store <spec>              `local:<path>` or `memory`\n                              \
          (default: {DEFAULT_STORE}).\n                              \
          `memory` starts empty and is intended for tests.\n  \
          --init                      Create an empty 4096-shard ring if none exists.\n  \
          --timeout-ms <millis>       Drain timeout (default: {DEFAULT_DRAIN_TIMEOUT_MS} ms).\n  \
+         --weight <number>           Join weight (default: 1.0).\n  \
+         --force                     Add without a live lease (controlled bootstrap).\n  \
          -h, --help                  Show this help.\n  \
          -V, --version               Show the version.\n\n\
          Default store: {DEFAULT_STORE}\n",
@@ -384,7 +497,9 @@ fn usage_text() -> String {
          aggbalancerctl [--store <spec>] [--init] rules apply <file>\n  \
          aggbalancerctl [--store <spec>] [--init] ring show\n  \
          aggbalancerctl [--store <spec>] [--init] shard move <shard> <node>\n  \
-         aggbalancerctl [--store <spec>] [--init] node drain <node> [--timeout-ms N]\n\n\
+         aggbalancerctl [--store <spec>] [--init] node drain <node> [--timeout-ms N]\n  \
+         aggbalancerctl [--store <spec>] [--init] node add <node> <address> [--weight W] [--force]\n  \
+         aggbalancerctl [--store <spec>] [--init] node remove <node>\n\n\
          Run `aggbalancerctl --help` for details. Default store: {DEFAULT_STORE}.\n"
     )
 }
