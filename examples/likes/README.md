@@ -76,7 +76,7 @@ return HTTP 400. Storage/engine failures return HTTP 500.
 ## Running
 
 ```bash
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-example \
+CARGO_TARGET_DIR=target/example \
   cargo run -p aggbalancer-example-likes -- \
   --bind 127.0.0.1:8080 --data-dir ./data --wal-dir ./wal
 ```
@@ -135,7 +135,7 @@ or give the plan a lateness budget, if out-of-order arrival is expected.
 ## Tests
 
 ```bash
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-example \
+CARGO_TARGET_DIR=target/example \
   cargo test -p aggbalancer-example-likes
 ```
 

@@ -158,6 +158,13 @@ These hold at every point in time and are enforced by the simulation harness:
 3. Recovered state equals a clean replay.
 4. Replay never exceeds the configured budget.
 
+## Security
+
+v0 is experimental and has not had an independent security review. Report
+vulnerabilities privately through GitHub's Security tab; see
+[`SECURITY.md`](SECURITY.md). Please do not open a public issue for a security
+problem.
+
 ## License
 
 Apache-2.0.

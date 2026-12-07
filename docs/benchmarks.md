@@ -14,7 +14,7 @@ a tiny `--smoke` mode that CI can run on every change.
 Smoke run (fast; used by `cargo test -p aggbalancer-bench` too):
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-metrics \
+CARGO_TARGET_DIR=target/metrics \
   cargo run -p aggbalancer-bench -- --smoke
 ```
 
@@ -22,9 +22,9 @@ Full baseline run (release profile, WAL data on a real filesystem rather than
 `/tmp` if `/tmp` is a tmpfs):
 
 ```sh
-mkdir -p /root/.cache/aggbalancer/bench-tmp
-AGG_BENCH_TMPDIR=/root/.cache/aggbalancer/bench-tmp \
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-metrics \
+mkdir -p target/bench-tmp
+AGG_BENCH_TMPDIR=target/bench-tmp \
+CARGO_TARGET_DIR=target/metrics \
   cargo run --release -p aggbalancer-bench
 ```
 
@@ -35,8 +35,8 @@ The recovery workload always uses `MemoryStore` and creates no files.
 The tests:
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-metrics cargo test -p aggbalancer-metrics
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-metrics cargo test -p aggbalancer-bench
+CARGO_TARGET_DIR=target/metrics cargo test -p aggbalancer-metrics
+CARGO_TARGET_DIR=target/metrics cargo test -p aggbalancer-bench
 ```
 
 ## Report format
@@ -150,24 +150,24 @@ crates, and they need no network at run time. Criterion writes its reports under
 Prerequisites and compile check:
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo test -p aggbalancer-bench
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --no-run
 ```
 
 Run one target at a time:
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench placement
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench wal
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench recovery
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench e2e_likes
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench snapshot_codec
 ```
 
@@ -177,7 +177,7 @@ Defaults are Criterion's own (100 samples, 3 s warm-up, 5 s measurement). A fast
 local loop (smaller statistical sample, no plots) is:
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench placement -- \
     --sample-size 10 --measurement-time 1 --warm-up-time 0.2 --noplot
 ```
@@ -254,7 +254,7 @@ magnitude. The machine and conditions are noisy.
 The runs below used the short mode on each target:
 
 ```sh
-CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+CARGO_TARGET_DIR=target/criterion \
   cargo bench -p aggbalancer-bench --bench <target> -- \
     --sample-size 10 --measurement-time 1 --warm-up-time 0.2 --noplot
 ```

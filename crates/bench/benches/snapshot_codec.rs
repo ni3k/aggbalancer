@@ -8,7 +8,7 @@
 //! Run with:
 //!
 //! ```sh
-//! CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-criterion \
+//! CARGO_TARGET_DIR=target/criterion \
 //!   cargo bench -p aggbalancer-bench --bench snapshot_codec
 //! ```
 

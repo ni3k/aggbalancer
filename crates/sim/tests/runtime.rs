@@ -3,7 +3,7 @@
 //! Run with:
 //!
 //! ```sh
-//! CARGO_TARGET_DIR=/root/.cache/aggbalancer/target-sim2 cargo test -p aggbalancer-sim
+//! CARGO_TARGET_DIR=target/sim cargo test -p aggbalancer-sim
 //! ```
 
 use aggbalancer_core::{AckMode, NodeId, ShardId, StreamName, TenantId, shard_for};

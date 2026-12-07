@@ -3,7 +3,7 @@
 //! Run with:
 //!
 //! ```sh
-//! CARGO_TARGET_DIR=/tmp/opencode/target-sim cargo test -p aggbalancer-sim
+//! CARGO_TARGET_DIR=target/sim cargo test -p aggbalancer-sim
 //! ```
 
 use std::collections::BTreeSet;
