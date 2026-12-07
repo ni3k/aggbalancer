@@ -355,9 +355,11 @@ async fn parses_numeric_and_rfc3339_timestamps_and_both_id_fields() {
     );
 
     let rfc3339 = "2026-12-04T01:02:03Z";
-    let expected = chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .unwrap()
-        .timestamp_millis();
+    let expected =
+        (time::OffsetDateTime::parse(rfc3339, &time::format_description::well_known::Rfc3339)
+            .unwrap()
+            .unix_timestamp_nanos()
+            / 1_000_000) as i64;
     let body = format!(
         "{{\"ts\":{rfc3339:?},\"event_id\":\"rfc\"}}\n\
          {{\"ts\":12345,\"id\":\"num\"}}\n"

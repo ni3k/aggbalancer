@@ -2,7 +2,7 @@ use aggbalancer_core::{
     AckMode, Error, NodeId, Pin, Reserve, Rule, RuleMatch, StreamName, TenantId,
 };
 use aggbalancer_rules::RuleSet;
-use chrono::{TimeZone, Utc};
+use time::macros::datetime;
 
 fn members() -> Vec<NodeId> {
     vec![
@@ -273,7 +273,7 @@ fn all_five_actions_resolve() {
     assert!(!set.is_autobalanceable(&TenantId::from("globex")));
     assert!(set.is_autobalanceable(&acme));
 
-    let at: chrono::DateTime<Utc> = Utc.with_ymd_and_hms(2027, 1, 11, 0, 0, 0).unwrap();
+    let at = datetime!(2027-01-11 00:00 UTC);
     let active = set.active_reserves(at);
     assert_eq!(active.len(), 1);
     assert_eq!(active[0].tenant, Some(TenantId::from("initech")));
@@ -281,8 +281,8 @@ fn all_five_actions_resolve() {
     assert_eq!(active[0].from_raw, "2027-01-10T00:00:00Z");
     assert_eq!(set.reserved_nodes(at), 4);
 
-    let before: chrono::DateTime<Utc> = Utc.with_ymd_and_hms(2027, 1, 9, 0, 0, 0).unwrap();
-    let after: chrono::DateTime<Utc> = Utc.with_ymd_and_hms(2027, 1, 12, 0, 0, 0).unwrap();
+    let before = datetime!(2027-01-09 00:00 UTC);
+    let after = datetime!(2027-01-12 00:00 UTC);
     assert!(set.active_reserves(before).is_empty());
     assert!(set.active_reserves(after).is_empty(), "until is exclusive");
 }

@@ -13,7 +13,7 @@ aggbalancer-wal = { path = "../wal" }
 aggbalancer-plan = { path = "../plan" }
 async-trait = "0.1"
 axum = "0.8"
-chrono = "0.4"
+time = { version = "0.3", features = ["parsing"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

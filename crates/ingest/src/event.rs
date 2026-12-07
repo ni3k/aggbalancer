@@ -3,8 +3,9 @@
 use aggbalancer_core::ShardId;
 use aggbalancer_plan::{Event as PlanEvent, Row, Value as PlanValue};
 use aggbalancer_wal::Record;
-use chrono::DateTime;
 use serde_json::{Map, Value};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use crate::error::IngestError;
 
@@ -179,8 +180,8 @@ fn parse_timestamp(value: &Value) -> Result<i64, String> {
             }
             Ok(millis as i64)
         }
-        Value::String(text) => DateTime::parse_from_rfc3339(text)
-            .map(|parsed| parsed.timestamp_millis())
+        Value::String(text) => OffsetDateTime::parse(text, &Rfc3339)
+            .map(|parsed| (parsed.unix_timestamp_nanos() / 1_000_000) as i64)
             .map_err(|error| format!("`ts` is not a valid RFC 3339 timestamp: {error}")),
         _ => Err("`ts` must be numeric milliseconds or an RFC 3339 string".to_owned()),
     }

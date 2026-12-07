@@ -25,7 +25,8 @@ use std::collections::BTreeSet;
 use aggbalancer_core::{
     AckMode, Error, NodeId, Pin, Reserve, Rule, RuleMatch, StreamName, TenantId,
 };
-use chrono::{DateTime, Utc};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// The five actions a rule may carry. Exactly one is allowed per rule.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,9 +50,9 @@ pub struct ReserveRule {
     pub stream: Option<StreamName>,
     pub nodes: u32,
     /// Inclusive start of the reservation, in UTC.
-    pub from: DateTime<Utc>,
+    pub from: OffsetDateTime,
     /// Exclusive end of the reservation, in UTC.
-    pub until: DateTime<Utc>,
+    pub until: OffsetDateTime,
     /// The original RFC 3339 strings, useful for diagnostics and round trips.
     pub from_raw: String,
     pub until_raw: String,
@@ -200,7 +201,7 @@ impl RuleSet {
     }
 
     /// Reserve rules active at `at` (`from <= at < until`), in document order.
-    pub fn active_reserves(&self, at: DateTime<Utc>) -> Vec<&ReserveRule> {
+    pub fn active_reserves(&self, at: OffsetDateTime) -> Vec<&ReserveRule> {
         self.entries
             .iter()
             .filter_map(|entry| match &entry.action {
@@ -213,7 +214,7 @@ impl RuleSet {
     }
 
     /// Sum of `reserve.nodes` for all reserves active at `at`.
-    pub fn reserved_nodes(&self, at: DateTime<Utc>) -> u32 {
+    pub fn reserved_nodes(&self, at: OffsetDateTime) -> u32 {
         self.active_reserves(at)
             .into_iter()
             .map(|reserve| reserve.nodes)
@@ -381,12 +382,10 @@ fn compile_reserve(index: usize, reserve: &Reserve, matcher: &RuleMatch) -> Resu
     }))
 }
 
-fn parse_timestamp(index: usize, field: &str, value: &str) -> Result<DateTime<Utc>, Error> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|parsed| parsed.with_timezone(&Utc))
-        .map_err(|error| {
-            Error::Rule(format!(
-                "rules[{index}].{field}: invalid RFC 3339 timestamp: {error}"
-            ))
-        })
+fn parse_timestamp(index: usize, field: &str, value: &str) -> Result<OffsetDateTime, Error> {
+    OffsetDateTime::parse(value, &Rfc3339).map_err(|error| {
+        Error::Rule(format!(
+            "rules[{index}].{field}: invalid RFC 3339 timestamp: {error}"
+        ))
+    })
 }

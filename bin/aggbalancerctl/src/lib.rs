@@ -455,35 +455,24 @@ struct RulesDocument {
 fn read_rules_file(path: &Path) -> Result<RulesInput, CliError> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| CliError::operation(format!("reading {}: {error}", path.display())))?;
-    let value: serde_yaml::Value = serde_yaml::from_str(&text)
-        .map_err(|error| CliError::operation(format!("parsing {}: {error}", path.display())))?;
-
-    match value {
-        serde_yaml::Value::Sequence(_) => {
-            let rules: Vec<Rule> = serde_yaml::from_value(value).map_err(|error| {
-                CliError::operation(format!("parsing rules in {}: {error}", path.display()))
-            })?;
-            Ok(RulesInput {
-                rules,
-                balancer: None,
-            })
-        }
-        serde_yaml::Value::Mapping(_) => {
-            let document: RulesDocument = serde_yaml::from_value(value).map_err(|error| {
-                CliError::operation(format!(
-                    "parsing rules document {}: {error}",
-                    path.display()
-                ))
-            })?;
-            Ok(RulesInput {
+    // YAML is a superset of JSON, so this accepts both file shapes. Try the
+    // bare rule list first, then the object form.
+    match serde_saphyr::from_str::<Vec<Rule>>(&text) {
+        Ok(rules) => Ok(RulesInput {
+            rules,
+            balancer: None,
+        }),
+        Err(array_error) => match serde_saphyr::from_str::<RulesDocument>(&text) {
+            Ok(document) => Ok(RulesInput {
                 rules: document.rules,
                 balancer: document.balancer,
-            })
-        }
-        _ => Err(CliError::operation(format!(
-            "{}: expected an array of rules or an object with a \"rules\" array",
-            path.display()
-        ))),
+            }),
+            Err(document_error) => Err(CliError::operation(format!(
+                "parsing {}: expected an array of rules or an object with a \"rules\" array \
+                 ({array_error}; {document_error})",
+                path.display()
+            ))),
+        },
     }
 }
 

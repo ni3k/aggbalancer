@@ -20,13 +20,11 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 aws-config = { version = "1", optional = true, default-features = false, features = [
     "behavior-version-latest",
     "rt-tokio",
-    "rustls",
 ] }
 aws-sdk-s3 = { version = "1", optional = true, default-features = false, features = [
     "behavior-version-latest",
     "default-https-client",
     "rt-tokio",
-    "rustls",
 ] }
 
 [dev-dependencies]
