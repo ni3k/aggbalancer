@@ -14,7 +14,7 @@ use aggbalancer_core::{
 };
 use aggbalancer_objstore::{FaultPlan, FaultyStore, MemoryStore, Operation};
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 
 use crate::error::{Result, SimError};
 use crate::event::{BatchId, ClientBatch, EventId, EventQueue, SimEvent, WorkloadEvent};
