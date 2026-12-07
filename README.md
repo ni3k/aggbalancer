@@ -247,7 +247,7 @@ runtimes as well as the model:
 
 ## Status and limits
 
-v0.1 is **experimental**. It has 313 passing tests, a clean `cargo audit`, and
+v0.1 is **experimental**. It has 318 passing tests, a clean `cargo audit`, and
 live S3-compatible conformance, but it has not had an independent security
 review or a multi-host soak test.
 
