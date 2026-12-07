@@ -13,7 +13,7 @@ aggbalancer-manifest = { path = "../manifest" }
 async-trait = "0.1"
 crc32c = "0.6"
 thiserror = "2"
-zstd = "0.13"
+zstd = "0.14"
 
 [dev-dependencies]
 aggbalancer-objstore = { path = "../objstore" }
