@@ -247,6 +247,7 @@ version = "0.1.0"
 dependencies = [
  "aggbalancer-coord",
  "aggbalancer-core",
+ "aggbalancer-manifest",
  "aggbalancer-objstore",
  "aggbalancer-placement",
  "aggbalancer-rules",
