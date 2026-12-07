@@ -4,7 +4,7 @@
 //! Fault times without an explicit `at_ms` are drawn from the simulator's
 //! seeded RNG, so the whole scenario remains reproducible from its seed.
 
-use rand::{Rng, RngExt};
+use rand::RngExt;
 
 use crate::error::{Result, SimError};
 use crate::fault::{FaultKind, ScheduledFault};
